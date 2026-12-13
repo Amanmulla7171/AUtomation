@@ -1,0 +1,4 @@
+# Ensure Linux shell scripts always keep LF line endings on Windows & Linux
+*.sh text eol=lf
+*.yml text eol=lf
+*.md text eol=lf

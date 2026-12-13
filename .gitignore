@@ -1,0 +1,9 @@
+# Never commit live secrets, backups, or local OS clutter
+.env
+.env.*
+!.env.example
+backups/
+*.sql.gz
+*.dump
+.DS_Store
+Thumbs.db
