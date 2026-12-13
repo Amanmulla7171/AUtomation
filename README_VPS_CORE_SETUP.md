@@ -46,29 +46,19 @@ Key settings in `.env`:
 
 ---
 
-## Step 2: Traefik Network Note (Important for Hostinger VPS)
+## Step 2: Networks & First Boot
 
-- If **Traefik runs in a separate Compose stack** on your VPS (check with `docker network ls`), add that Traefik network (e.g., `traefik` or `root_default`) as an external network on the `n8n` service in `docker-compose.yml` so Traefik can route HTTPS traffic to `n8n`.
-- If Traefik runs in the same directory/compose or attaches to the default network, keep it as configured.
-
----
-
-## Step 3: Start or Add Extra Automation Databases
-
-### Fresh VPS Boot
-```bash
-docker compose up -d
-docker compose exec -T postgres psql -U n8n_user -d n8n -l
-```
-`./init/01-init-multi-db.sh` automatically creates `blog_automation` (and any other DBs in `POSTGRES_EXTRA_DATABASES`) on first boot.
-
-### Already Running VPS (`postgres_data` Volume Already Exists)
-Note that `/docker-entrypoint-initdb.d/` only runs on a brand-new empty `postgres_data` volume. If your VPS `postgres` already exists, create `blog_automation` or any new automation DB anytime without touching `n8n`:
-```bash
-./scripts/add-automation-db.sh blog_automation
-# Or with a dedicated DB user for a new dashboard:
-./scripts/add-automation-db.sh client_crm_db crm_user StrongPassword123
-```
+1. Ensure the shared dashboard network exists (`root_default` already exists from Hostinger Traefik):
+   ```bash
+   docker network create automation-net 2>/dev/null || true
+   ```
+2. Start the fresh `postgres` + `n8n` containers:
+   ```bash
+   docker compose up -d
+   docker compose ps
+   ```
+   - `n8n` attaches to both `root_default` (Traefik HTTPS at `https://n8n-9npp.srv2267531.hstgr.cloud/`) and `automation-net` (for `postgres` and any connected dashboard containers).
+   - `./init/01-init-multi-db.sh` automatically creates `blog_automation` (and any other DBs listed in `POSTGRES_EXTRA_DATABASES`) on first boot.
 
 ---
 

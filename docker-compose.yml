@@ -46,6 +46,7 @@ services:
       - N8N_PROXY_HOPS=1
       - N8N_SECURE_COOKIE=true
       - N8N_PAYLOAD_SIZE_MAX=${N8N_PAYLOAD_SIZE_MAX:-32}
+      - N8N_DEFAULT_BINARY_DATA_MODE=filesystem
 
       # --- Database (PostgreSQL) ---
       - DB_TYPE=postgresdb
@@ -72,6 +73,7 @@ services:
       - ./local-files:/files
     networks:
       - automation-net
+      - root_default
 
 volumes:
   n8n_data:
@@ -79,5 +81,6 @@ volumes:
 
 networks:
   automation-net:
-    name: automation-net
-    driver: bridge
+    external: true
+  root_default:
+    external: true
