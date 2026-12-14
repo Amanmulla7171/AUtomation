@@ -1,0 +1,510 @@
+{
+  "name": "04 - Sync Service Interlinks (v9.1)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        128,
+        -16
+      ],
+      "id": "c9daad48-efe4-4696-b20e-252344b3c34a",
+      "name": "Hourly Auto-Sync"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sync-service-interlinks",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        128,
+        128
+      ],
+      "id": "8f1cc415-a03f-42b1-b7b3-375adf094a26",
+      "name": "Instant Sync Webhook",
+      "webhookId": "b2c3d4e5-2222-4444-8888-222222222222"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "cachedResultName": "02_Service_Interlinks_Template",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/19lKpt1VfgZu0kiCuri_jvU4KigckHLSWKjEkuznMum8/edit?usp=drivesdk",
+          "mode": "list",
+          "value": "19lKpt1VfgZu0kiCuri_jvU4KigckHLSWKjEkuznMum8"
+        },
+        "operation": "read",
+        "options": {},
+        "resource": "sheet",
+        "sheetName": {
+          "__rl": true,
+          "cachedResultName": "Service Interlinks",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/19lKpt1VfgZu0kiCuri_jvU4KigckHLSWKjEkuznMum8/edit#gid=1655183143",
+          "mode": "list",
+          "value": 1655183143
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        400,
+        128
+      ],
+      "id": "be5936a9-f39d-4496-ad24-08cbc5173281",
+      "name": "Read Service Interlinks Sheet",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(i => i.json || {});\nconst valid = [];\nconst skippedPlaceholders = [];\nconst placeholderHosts = new Set(['client.com', 'www.client.com', 'example.com', 'www.example.com', 'client-domain.com', 'www.client-domain.com', 'your-domain.com', 'localhost']);\n\nfor (const r of rows) {\n  const category = String(r.category ?? '').trim().toLowerCase();\n  const serviceName = String(r.service_name ?? '').trim();\n\n  // Auto-extract clean URL even if pasted as [url](url) or <url>\n  let rawUrl = String(r.target_url ?? '').trim();\n  const mdMatch = rawUrl.match(/\\((https?:\\/\\/[^\\s)]+)\\)/i) || rawUrl.match(/(https?:\\/\\/[^\\s\\]>]+)/i);\n  const targetUrl = mdMatch ? mdMatch[1].trim() : rawUrl;\n\n  const anchorText = String(r.anchor_text ?? serviceName).trim();\n  const targetKeywords = String(r.target_keywords ?? r.keywords ?? r.seo_keywords ?? '').trim() || null;\n  const shortDescription = String(r.short_description ?? '').trim() || null;\n  const priority = Number(r.priority) || 10;\n  const activeRaw = String(r.is_active ?? 'TRUE').trim().toUpperCase();\n  const isActive = !['FALSE', '0', 'NO', 'OFF'].includes(activeRaw);\n\n  if (!category || !serviceName || !targetUrl.startsWith('http')) continue;\n\n  const hostMatch = targetUrl.match(/^https?:\\/\\/([^/:?#]+)/i);\n  const host = hostMatch ? hostMatch[1].toLowerCase() : '';\n  if (!host) continue;\n  if (placeholderHosts.has(host)) {\n    skippedPlaceholders.push(targetUrl);\n    continue;\n  }\n\n  valid.push({\n    category,\n    service_name: serviceName,\n    target_url: targetUrl,\n    anchor_text: anchorText,\n    target_keywords: targetKeywords,\n    short_description: shortDescription,\n    priority,\n    is_active: isActive\n  });\n}\n\nreturn [{\n  json: {\n    has_real_services: valid.length > 0,\n    services: valid,\n    count: valid.length,\n    skipped_placeholder_urls: skippedPlaceholders\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        624,
+        112
+      ],
+      "id": "b61259a7-7ae5-49d1-a7f0-5b1b1f28e3b0",
+      "name": "Validate & Clean Service Rows"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH incoming AS (\n  SELECT *\n  FROM jsonb_to_recordset($1::jsonb) AS x(\n    category VARCHAR(100),\n    service_name VARCHAR(200),\n    target_url TEXT,\n    anchor_text VARCHAR(255),\n    target_keywords TEXT,\n    short_description TEXT,\n    priority INTEGER,\n    is_active BOOLEAN\n  )\n),\nupserted AS (\n  INSERT INTO service_interlinks (category, service_name, target_url, anchor_text, target_keywords, short_description, priority, is_active, updated_at)\n  SELECT LOWER(TRIM(category)), TRIM(service_name), TRIM(target_url), TRIM(anchor_text), NULLIF(TRIM(target_keywords), ''), short_description, COALESCE(priority, 10), COALESCE(is_active, TRUE), NOW()\n  FROM incoming\n  ON CONFLICT (LOWER(category), target_url) DO UPDATE SET\n    service_name = EXCLUDED.service_name,\n    anchor_text = EXCLUDED.anchor_text,\n    target_keywords = COALESCE(EXCLUDED.target_keywords, service_interlinks.target_keywords),\n    short_description = EXCLUDED.short_description,\n    priority = EXCLUDED.priority,\n    is_active = EXCLUDED.is_active,\n    updated_at = NOW()\n  RETURNING id\n),\ndeactivated AS (\n  UPDATE service_interlinks s\n  SET is_active = FALSE, updated_at = NOW()\n  WHERE NOT EXISTS (\n    SELECT 1 FROM incoming i\n    WHERE LOWER(TRIM(i.category)) = LOWER(s.category)\n      AND TRIM(i.target_url) = s.target_url\n  )\n  RETURNING id\n)\nSELECT\n  (SELECT COUNT(*) FROM upserted)::int AS synced_rows,\n  (SELECT COUNT(*) FROM deactivated)::int AS deactivated_rows;",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json.services)] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        944,
+        208
+      ],
+      "id": "78188f52-c439-4276-a488-dc62c02bba81",
+      "name": "Upsert & Sync PostgreSQL",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2064,
+        144
+      ],
+      "id": "6c92d6fc-86cf-4992-85b5-c7173bf1eaf1",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        144,
+        304
+      ],
+      "id": "09562f08-fcfe-445a-bc8b-8b1b75b6e090",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "has-real-svcs",
+              "leftValue": "={{ $json.has_real_services === true }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              },
+              "rightValue": ""
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          }
+        },
+        "options": {}
+      },
+      "id": "e8e4e947-75f4-4a5e-9872-01ed861ba276",
+      "name": "Has Real Service Rows?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        784,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "cachedResultName": "02_Service_Interlinks_Template",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/19lKpt1VfgZu0kiCuri_jvU4KigckHLSWKjEkuznMum8/edit?usp=drivesdk",
+          "mode": "list",
+          "value": "19lKpt1VfgZu0kiCuri_jvU4KigckHLSWKjEkuznMum8"
+        },
+        "operation": "read",
+        "options": {},
+        "resource": "sheet",
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Settings"
+        }
+      },
+      "id": "883f5cff-2ec7-4205-b941-5b842d84f3fb",
+      "name": "Read Client Settings Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1152,
+        128
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all().map(i => i.json || {});\nconst validRows = items.filter(r => r && !r.error && Object.keys(r).length > 0);\nif (validRows.length === 0) {\n  return [{ json: { sync_settings: false, reason: 'Settings tab missing or empty (skipped cleanly).' } }];\n}\n\nlet raw = {};\nif ('setting_key' in validRows[0] || 'key' in validRows[0]) {\n  for (const r of validRows) {\n    const k = String(r.setting_key ?? r.key ?? '').trim().toLowerCase();\n    if (k) raw[k] = r.value ?? r.setting_value;\n  }\n} else {\n  for (const [k, v] of Object.entries(validRows[0])) {\n    raw[String(k).trim().toLowerCase()] = v;\n  }\n}\n\nconst toInt = (v, fb, lo, hi) => {\n  const n = Number(v);\n  if (!Number.isFinite(n)) return fb;\n  return Math.min(hi, Math.max(lo, Math.round(n)));\n};\nconst toBool = (v, fb = null) => {\n  if (v === undefined || v === null || String(v).trim() === '') return fb;\n  return ['TRUE', '1', 'YES', 'ON'].includes(String(v).trim().toUpperCase());\n};\n\nconst dailyPublishLimit = toInt(raw.daily_publish_limit, 5, 1, 10);\nconst minWords = toInt(raw.min_words, 1200, 1200, 4000);\nconst maxWords = Math.max(minWords + 400, toInt(raw.max_words, 3000, 1600, 5000));\nconst targetWords = Math.min(maxWords - 100, Math.max(minWords + 150, toInt(raw.target_words, Math.round((minWords + maxWords) / 2), 1200, 5000)));\nconst midInterlinkCount = toInt(raw.mid_interlink_count, 3, 1, 5);\nconst isPaused = Boolean(toBool(raw.is_publishing_paused, false));\nconst defaultImageUrl = String(raw.default_image_url ?? '').trim() || null;\nconst timezone = String(raw.timezone ?? 'Asia/Kolkata').trim() || 'Asia/Kolkata';\n\nconst rawCmsMode = String(raw.cms_format_mode ?? '').trim().toLowerCase();\nconst cmsFormatMode = ['universityvidya_split', 'single_html'].includes(rawCmsMode) ? rawCmsMode : null;\nconst siteName = String(raw.site_name ?? '').trim() || null;\nconst rawSiteBaseUrl = String(raw.site_base_url ?? '').trim();\nconst siteBaseUrl = /^https?:\\/\\/[^\\s]+\\.[^\\s]+/i.test(rawSiteBaseUrl) ? rawSiteBaseUrl.replace(/\\/+$/, '') : null;\nconst authorName = String(raw.author_name ?? '').trim() || null;\nconst includeInlineToc = toBool(raw.include_inline_toc, null);\nconst includeFaqs = toBool(raw.include_faqs, null);\n\nreturn [{\n  json: {\n    sync_settings: true,\n    daily_publish_limit: dailyPublishLimit,\n    min_words: minWords,\n    max_words: maxWords,\n    target_words: targetWords,\n    mid_interlink_count: midInterlinkCount,\n    is_publishing_paused: isPaused,\n    default_image_url: defaultImageUrl,\n    timezone,\n    cms_format_mode: cmsFormatMode,\n    site_name: siteName,\n    site_base_url: siteBaseUrl,\n    author_name: authorName,\n    include_inline_toc: includeInlineToc,\n    include_faqs: includeFaqs\n  }\n}];"
+      },
+      "id": "77c2129a-ffa4-4db7-90ab-8cde3f52722e",
+      "name": "Parse & Clamp Client Settings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1312,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "sync-cfg",
+              "leftValue": "={{ $json.sync_settings === true }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              },
+              "rightValue": ""
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          }
+        },
+        "options": {}
+      },
+      "id": "03e9ddff-589d-4210-8b87-c41ddcc8822e",
+      "name": "Should Sync Settings?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1472,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE blog_client_settings\nSET\n  daily_publish_limit = $1::int,\n  min_words = $2::int,\n  max_words = $3::int,\n  target_words = $4::int,\n  mid_interlink_count = $5::int,\n  is_publishing_paused = $6::boolean,\n  default_image_url = COALESCE(NULLIF($7::text, ''), default_image_url),\n  timezone = $8::text,\n  cms_format_mode = COALESCE(NULLIF($9::text, ''), cms_format_mode),\n  site_name = COALESCE(NULLIF($10::text, ''), site_name),\n  site_base_url = COALESCE(NULLIF($11::text, ''), site_base_url),\n  author_name = COALESCE(NULLIF($12::text, ''), author_name),\n  include_inline_toc = COALESCE($13::boolean, include_inline_toc),\n  include_faqs = COALESCE($14::boolean, include_faqs),\n  updated_by = 'google_sheet_sync',\n  updated_at = NOW()\nWHERE id = 1\nRETURNING *;",
+        "options": {
+          "queryReplacement": "={{ [$json.daily_publish_limit, $json.min_words, $json.max_words, $json.target_words, $json.mid_interlink_count, $json.is_publishing_paused, $json.default_image_url, $json.timezone, $json.cms_format_mode, $json.site_name, $json.site_base_url, $json.author_name, $json.include_inline_toc, $json.include_faqs] }}"
+        }
+      },
+      "id": "1e92c5e2-190c-4d0f-af92-a90a16733ad8",
+      "name": "Upsert Client Settings",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        1664,
+        -64
+      ],
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "sync-status",
+              "name": "status",
+              "type": "string",
+              "value": "ok"
+            },
+            {
+              "id": "sync-il-count",
+              "name": "interlinks_synced",
+              "type": "number",
+              "value": "={{ $('Validate & Clean Service Rows').first().json.has_real_services ? ($('Upsert & Sync PostgreSQL').first().json.synced_rows ?? 0) : 0 }}"
+            },
+            {
+              "id": "sync-il-skip",
+              "name": "skipped_placeholder_urls",
+              "type": "array",
+              "value": "={{ $('Validate & Clean Service Rows').first().json.skipped_placeholder_urls || [] }}"
+            },
+            {
+              "id": "sync-cfg-applied",
+              "name": "settings_synced",
+              "type": "boolean",
+              "value": "={{ $('Parse & Clamp Client Settings').first().json.sync_settings === true }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2baaf953-df71-4ec0-b6d6-799b17ef7158",
+      "name": "Format Sync Summary",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1888,
+        144
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'error', error: 'sync_failed', message: $json.error?.message || $json.message || 'Failed to sync interlinks or settings.' } }}",
+        "options": {
+          "responseCode": 502
+        }
+      },
+      "id": "d92999d5-738e-4a10-987a-ef3b8095e14e",
+      "name": "Respond Error 502",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1136,
+        416
+      ]
+    }
+  ],
+  "connections": {
+    "Hourly Auto-Sync": {
+      "main": [
+        [
+          {
+            "node": "Read Service Interlinks Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Instant Sync Webhook": {
+      "main": [
+        [
+          {
+            "node": "Read Service Interlinks Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Service Interlinks Sheet": {
+      "main": [
+        [
+          {
+            "node": "Validate & Clean Service Rows",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Error 502",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Read Service Interlinks Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate & Clean Service Rows": {
+      "main": [
+        [
+          {
+            "node": "Has Real Service Rows?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Real Service Rows?": {
+      "main": [
+        [
+          {
+            "node": "Upsert & Sync PostgreSQL",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read Client Settings Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert & Sync PostgreSQL": {
+      "main": [
+        [
+          {
+            "node": "Read Client Settings Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Error 502",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Client Settings Sheet": {
+      "main": [
+        [
+          {
+            "node": "Parse & Clamp Client Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse & Clamp Client Settings": {
+      "main": [
+        [
+          {
+            "node": "Should Sync Settings?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Sync Settings?": {
+      "main": [
+        [
+          {
+            "node": "Upsert Client Settings",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Sync Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert Client Settings": {
+      "main": [
+        [
+          {
+            "node": "Format Sync Summary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Error 502",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Sync Summary": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true,
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "kDRmmwq7m3XCBJdL",
+    "timezone": "Asia/Kolkata",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "pinData": {},
+  "description": "Syncs SEO service_interlinks (with target_keywords and placeholder-domain protection) and optional Google Sheet Settings tab (including v9.1 editorial format options) into PostgreSQL hourly or on webhook trigger."
+}

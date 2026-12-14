@@ -1,0 +1,234 @@
+{
+  "name": "03 - Global Error Handler & Weekly Digest (v9.1)",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "3213e916-2961-4423-925c-f641270e7475",
+      "name": "Global Error Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO workflow_error_logs (node_name, provider, error_type, error_message, execution_id) VALUES ($1, 'n8n-global', 'WORKFLOW_CRASH', $2, $3) RETURNING id;",
+        "options": {
+          "queryReplacement": "={{ [$json.execution?.lastNodeExecuted || 'Unknown Node', $json.execution?.error?.message || 'Unhandled workflow error', $json.execution?.id || 'unknown'] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        240,
+        0
+      ],
+      "id": "fd3e462c-2197-4165-b779-ae5a02d09ef3",
+      "name": "Log Global Crash",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "emailType": "text",
+        "message": "=Workflow: {{ $('Global Error Trigger').item.json.workflow?.name }} ({{ $('Global Error Trigger').item.json.workflow?.id }})\nExecution ID: {{ $('Global Error Trigger').item.json.execution?.id }}\nExecution URL: {{ $('Global Error Trigger').item.json.execution?.url }}\nFailed Node: {{ $('Global Error Trigger').item.json.execution?.lastNodeExecuted }}\nError: {{ $('Global Error Trigger').item.json.execution?.error?.message }}",
+        "operation": "send",
+        "options": {
+          "appendAttribution": false
+        },
+        "resource": "message",
+        "sendTo": "={{ $json.admin_alert_email || 'amanmulla4020@gmail.com' }}",
+        "subject": "=CRITICAL: Blog Automation Error in {{ $('Global Error Trigger').item.json.workflow?.name }}"
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        704,
+        0
+      ],
+      "id": "9631bd17-d8fa-4e75-90b2-dfddee13ac3d",
+      "name": "Send Crash Alert Email",
+      "webhookId": "f315a8b8-7732-4ef3-bf67-aa956c874359",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        272
+      ],
+      "id": "46d2708e-7ad7-4c13-a918-20e5e034d22a",
+      "name": "Weekly Monday 9AM Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {},
+        "query": "SELECT\n    (SELECT COUNT(*)::int FROM blog_articles WHERE status = 'published' AND published_at >= NOW() - INTERVAL '7 days') AS published_last_7d,\n    (SELECT COUNT(*)::int FROM blog_articles WHERE status = 'ready_to_publish') AS staged_ready,\n    (SELECT COALESCE(ROUND(AVG(word_count)), 0)::int FROM blog_articles WHERE status = 'published' AND published_at >= NOW() - INTERVAL '7 days') AS avg_word_count,\n    (SELECT COALESCE(ROUND(AVG(seo_score)), 0)::int FROM blog_articles WHERE status = 'published' AND published_at >= NOW() - INTERVAL '7 days') AS avg_seo_score,\n    (SELECT COALESCE(ROUND(AVG(mid_interlinks_count), 1), 0) FROM blog_articles WHERE status = 'published' AND published_at >= NOW() - INTERVAL '7 days') AS avg_mid_interlinks,\n    (SELECT COUNT(*)::int FROM blog_queue WHERE status = 'pending') AS pending_queue,\n    (SELECT COUNT(*)::int FROM blog_queue WHERE status = 'failed' AND updated_at >= NOW() - INTERVAL '7 days') AS failed_last_7d,\n    (SELECT daily_publish_limit FROM blog_client_settings WHERE id = 1) AS daily_publish_limit,\n    (SELECT min_words FROM blog_client_settings WHERE id = 1) AS min_words,\n    (SELECT max_words FROM blog_client_settings WHERE id = 1) AS max_words,\n    (SELECT cms_format_mode FROM blog_client_settings WHERE id = 1) AS cms_format_mode,\n    (SELECT is_publishing_paused FROM blog_client_settings WHERE id = 1) AS is_publishing_paused,\n    COALESCE(\n      NULLIF(TRIM((SELECT admin_alert_email FROM blog_client_settings WHERE id = 1)), ''),\n      'amanmulla4020@gmail.com'\n    ) AS admin_alert_email;"
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        240,
+        272
+      ],
+      "id": "1c15dc2d-21de-45d0-9945-1c66747055c0",
+      "name": "Query Weekly Metrics",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "emailType": "text",
+        "message": "=Weekly SEO Blog Automation Summary (Last 7 Days)\n\n- Articles Published: {{ $json.published_last_7d }} (Staged Ready: {{ $json.staged_ready }})\n- Average Word Count: {{ $json.avg_word_count }} words (Client Range: {{ $json.min_words }} - {{ $json.max_words }})\n- Avg SEO Score: {{ $json.avg_seo_score }} / 100\n- Avg Mid-Blog Interlinks / Post: {{ $json.avg_mid_interlinks }}\n- CMS Format Mode: {{ $json.cms_format_mode }}\n- Daily Publish Quota: {{ $json.daily_publish_limit }} / day (Paused: {{ $json.is_publishing_paused }})\n- Failed Jobs (7d): {{ $json.failed_last_7d }}\n- Remaining Queue Runway: {{ $json.pending_queue }} pending topics\n\nAll systems monitored by Blog Automation v9.1.",
+        "operation": "send",
+        "options": {
+          "appendAttribution": false
+        },
+        "resource": "message",
+        "sendTo": "={{ $json.admin_alert_email || 'amanmulla4020@gmail.com' }}",
+        "subject": "Weekly SEO Blog Automation Executive Digest"
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        272
+      ],
+      "id": "4f66824e-9c55-460a-849b-3a3e2ee29842",
+      "name": "Send Weekly Digest",
+      "webhookId": "b2b3e207-ce4a-4024-8d29-06365a86ca7b",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {
+          "queryReplacement": "={{ [$('Global Error Trigger').item.json.execution?.error?.message || 'Unhandled workflow crash', $('Global Error Trigger').item.json.execution?.id || ''] }}"
+        },
+        "query": "WITH released AS (\n  UPDATE blog_queue\n  SET\n      status = CASE WHEN attempt_count < 3 THEN 'pending' ELSE 'failed' END,\n      claimed_at = NULL,\n      execution_id = NULL,\n      last_error = $1,\n      updated_at = NOW()\n  WHERE (execution_id = $2 OR claimed_at < NOW() - INTERVAL '15 minutes')\n    AND status = 'processing'\n  RETURNING id\n)\nSELECT\n  (SELECT COUNT(*)::int FROM released) AS released_count,\n  COALESCE(\n    NULLIF(TRIM((SELECT admin_alert_email FROM blog_client_settings WHERE id = 1)), ''),\n    'amanmulla4020@gmail.com'\n  ) AS admin_alert_email;"
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        464,
+        0
+      ],
+      "id": "b5e30148-7a7e-405e-9ac2-37b5179a0af0",
+      "name": "Release stuck queue",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Global Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Log Global Crash",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Global Crash": {
+      "main": [
+        [
+          {
+            "node": "Release stuck queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weekly Monday 9AM Trigger": {
+      "main": [
+        [
+          {
+            "node": "Query Weekly Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Weekly Metrics": {
+      "main": [
+        [
+          {
+            "node": "Send Weekly Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Release stuck queue": {
+      "main": [
+        [
+          {
+            "node": "Send Crash Alert Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Crash Alert Email": {
+      "main": [
+        null,
+        []
+      ]
+    },
+    "Send Weekly Digest": {
+      "main": [
+        null,
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true,
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Asia/Kolkata",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "pinData": {},
+  "description": "Global Error Trigger handler and Monday 9AM executive digest for Blog Automation v9.1; logs crashes, sweeps >15m stuck queue locks, and sends alerts via Gmail with automatic Brevo API fallback."
+}

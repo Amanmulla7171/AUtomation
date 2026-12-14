@@ -1,0 +1,14 @@
+{
+  "name": "blog-automation-dashboard",
+  "version": "9.1.0",
+  "description": "Client & Agency Portal for Autonomous SEO Blog Automation v9.1",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "multer": "^1.4.5-lts.1",
+    "pg": "^8.13.3"
+  }
+}

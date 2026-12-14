@@ -1,0 +1,5 @@
+category,service_name,target_url,anchor_text,target_keywords,short_description,priority,is_active
+seo,SEO Services,https://www.yourclientdomain.com/services/seo,SEO Services,"seo services, search engine optimization, organic traffic, local seo, google ranking, on-page seo, keyword research",Full-service SEO audits and organic growth campaigns,1,TRUE
+seo,Technical SEO Audit,https://www.yourclientdomain.com/services/technical-seo,Technical SEO Audit,"technical seo, site audit, crawlability, schema markup, page speed, indexing",Core Web Vitals and crawlability optimization,2,TRUE
+content-marketing,Content Marketing,https://www.yourclientdomain.com/services/content-marketing,Content Marketing,"content marketing, b2b content, editorial strategy, blog writing",Search-led editorial strategy and content production,1,TRUE
+general,Digital Growth Services,https://www.yourclientdomain.com/services,Digital Growth Services,"digital marketing, growth services, lead generation",End-to-end digital growth consulting,10,TRUE

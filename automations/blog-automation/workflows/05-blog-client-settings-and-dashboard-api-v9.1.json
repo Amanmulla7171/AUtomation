@@ -1,0 +1,300 @@
+{
+  "name": "05 - Blog Client Settings & Dashboard API (v9.1)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "blog-client-settings",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "8354aa25-9cbe-46da-b3db-76a9f3fa8647",
+      "name": "Settings API Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        288
+      ],
+      "webhookId": "5bc14ca3-34ef-4870-b0e5-e8bd5c59cab2"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json || {};\nconst updateableKeys = [\n  'daily_publish_limit','min_words','max_words','target_words','mid_interlink_count',\n  'is_publishing_paused','default_image_url','publish_endpoint_url','admin_alert_email','timezone',\n  'cms_format_mode','site_name','site_base_url','author_name','include_inline_toc','include_faqs'\n];\nconst action = String(body.action || (Object.keys(body).some(k => updateableKeys.includes(k)) ? 'update' : 'get')).trim().toLowerCase();\n\nif (!['get', 'update'].includes(action)) {\n  return [{ json: { valid: false, error: 'invalid_action', message: \"action must be 'get' or 'update'.\" } }];\n}\nif (action === 'get') {\n  return [{ json: { valid: true, action: 'get' } }];\n}\n\nconst errors = [];\nconst has = k => body[k] !== undefined && body[k] !== null && String(body[k]).trim() !== '';\nconst isValidHttpUrl = (u) => /^https?:\\/\\/(?:localhost(?::\\d+)?|[^\\s\\/]+(?:\\.[^\\s\\/]+|:\\d+))(\\/[^\\s]*)?$/i.test(u);\n\nconst dailyPublishLimit = has('daily_publish_limit') ? Number(body.daily_publish_limit) : null;\nif (dailyPublishLimit !== null && (!Number.isInteger(dailyPublishLimit) || dailyPublishLimit < 1 || dailyPublishLimit > 10)) {\n  errors.push('daily_publish_limit must be an integer between 1 and 10.');\n}\n\nconst minWords = has('min_words') ? Number(body.min_words) : null;\nif (minWords !== null && (!Number.isInteger(minWords) || minWords < 1200 || minWords > 4000)) {\n  errors.push('min_words must be an integer between 1200 and 4000 (SEO floor is 1200).');\n}\n\nconst maxWords = has('max_words') ? Number(body.max_words) : null;\nif (maxWords !== null && (!Number.isInteger(maxWords) || maxWords < 1600 || maxWords > 5000)) {\n  errors.push('max_words must be an integer between 1600 and 5000.');\n}\nif (minWords !== null && maxWords !== null && maxWords < minWords + 400) {\n  errors.push('max_words must be at least min_words + 400 so AI generation has a safe pacing window.');\n}\n\nconst targetWords = has('target_words') ? Number(body.target_words) : null;\nif (targetWords !== null && (!Number.isInteger(targetWords) || targetWords < 1200 || targetWords > 5000)) {\n  errors.push('target_words must be an integer between 1200 and 5000.');\n}\n\nconst midInterlinkCount = has('mid_interlink_count') ? Number(body.mid_interlink_count) : null;\nif (midInterlinkCount !== null && (!Number.isInteger(midInterlinkCount) || midInterlinkCount < 1 || midInterlinkCount > 5)) {\n  errors.push('mid_interlink_count must be an integer between 1 and 5.');\n}\n\nconst parseBool = (val, fieldName) => {\n  if (val === undefined || val === null) return null;\n  if (typeof val === 'boolean') return val;\n  if (['true','1','yes'].includes(String(val).toLowerCase())) return true;\n  if (['false','0','no'].includes(String(val).toLowerCase())) return false;\n  errors.push(`${fieldName} must be a boolean.`);\n  return null;\n};\n\nconst isPaused = parseBool(body.is_publishing_paused, 'is_publishing_paused');\nconst includeInlineToc = parseBool(body.include_inline_toc, 'include_inline_toc');\nconst includeFaqs = parseBool(body.include_faqs, 'include_faqs');\n\nconst defaultImageUrl = body.default_image_url === '' ? '' : (has('default_image_url') ? String(body.default_image_url).trim() : null);\nif (defaultImageUrl && !isValidHttpUrl(defaultImageUrl)) {\n  errors.push('default_image_url must be a valid http/https URL.');\n}\n\nconst publishEndpointUrl = has('publish_endpoint_url') ? String(body.publish_endpoint_url).trim() : null;\nif (publishEndpointUrl && !isValidHttpUrl(publishEndpointUrl)) {\n  errors.push('publish_endpoint_url must be a valid http/https URL.');\n}\n\nconst adminAlertEmail = has('admin_alert_email') ? String(body.admin_alert_email).trim() : null;\nif (adminAlertEmail && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(adminAlertEmail)) {\n  errors.push('admin_alert_email must be a valid email address.');\n}\n\nconst cmsFormatMode = has('cms_format_mode') ? String(body.cms_format_mode).trim().toLowerCase() : null;\nif (cmsFormatMode !== null && !['universityvidya_split', 'single_html'].includes(cmsFormatMode)) {\n  errors.push(\"cms_format_mode must be 'universityvidya_split' or 'single_html'.\");\n}\n\nconst siteName = has('site_name') ? String(body.site_name).trim() : null;\nif (siteName && siteName.length > 200) {\n  errors.push('site_name must be 200 characters or fewer.');\n}\n\nconst siteBaseUrl = has('site_base_url') ? String(body.site_base_url).trim().replace(/\\/+$/, '') : null;\nif (siteBaseUrl && !isValidHttpUrl(siteBaseUrl)) {\n  errors.push('site_base_url must be a valid http/https URL.');\n}\n\nconst authorName = has('author_name') ? String(body.author_name).trim() : null;\nif (authorName && authorName.length > 150) {\n  errors.push('author_name must be 150 characters or fewer.');\n}\n\nconst timezone = has('timezone') ? String(body.timezone).trim() : null;\nconst updatedBy = String(body.updated_by || 'admin_api').trim();\n\nif (errors.length > 0) {\n  return [{ json: { valid: false, error: 'validation_error', message: errors.join(' '), details: errors } }];\n}\n\nreturn [{\n  json: {\n    valid: true,\n    action: 'update',\n    daily_publish_limit: dailyPublishLimit,\n    min_words: minWords,\n    max_words: maxWords,\n    target_words: targetWords,\n    mid_interlink_count: midInterlinkCount,\n    is_publishing_paused: isPaused,\n    default_image_url: defaultImageUrl,\n    publish_endpoint_url: publishEndpointUrl,\n    admin_alert_email: adminAlertEmail,\n    timezone,\n    cms_format_mode: cmsFormatMode,\n    site_name: siteName,\n    site_base_url: siteBaseUrl,\n    author_name: authorName,\n    include_inline_toc: includeInlineToc,\n    include_faqs: includeFaqs,\n    updated_by: updatedBy\n  }\n}];"
+      },
+      "id": "8818ee36-8892-47ce-9b6f-25b12b265d22",
+      "name": "Validate Settings Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.valid === true }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "38aecbbb-a963-4589-81dc-a8c07937d13b",
+      "name": "Is Valid Request?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        448,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.action }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "update"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "9bbd90aa-17b2-4f6c-a974-ea679b2c99af",
+      "name": "Is Update Action?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        672,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE blog_client_settings\nSET\n  daily_publish_limit = COALESCE($1::int, daily_publish_limit),\n  min_words = COALESCE($2::int, min_words),\n  max_words = COALESCE($3::int, max_words),\n  target_words = COALESCE($4::int, target_words),\n  mid_interlink_count = COALESCE($5::int, mid_interlink_count),\n  is_publishing_paused = COALESCE($6::boolean, is_publishing_paused),\n  default_image_url = CASE WHEN $7::text = '' THEN NULL ELSE COALESCE($7::text, default_image_url) END,\n  publish_endpoint_url = COALESCE($8::text, publish_endpoint_url),\n  admin_alert_email = COALESCE($9::text, admin_alert_email),\n  timezone = COALESCE($10::text, timezone),\n  cms_format_mode = COALESCE($11::text, cms_format_mode),\n  site_name = COALESCE($12::text, site_name),\n  site_base_url = COALESCE($13::text, site_base_url),\n  author_name = COALESCE($14::text, author_name),\n  include_inline_toc = COALESCE($15::boolean, include_inline_toc),\n  include_faqs = COALESCE($17::boolean, include_faqs),\n  updated_by = COALESCE($16::text, 'admin_api'),\n  updated_at = NOW()\nWHERE id = 1\nRETURNING *;",
+        "options": {
+          "queryReplacement": "={{ [$json.daily_publish_limit, $json.min_words, $json.max_words, $json.target_words, $json.mid_interlink_count, $json.is_publishing_paused, $json.default_image_url, $json.publish_endpoint_url, $json.admin_alert_email, $json.timezone, $json.cms_format_mode, $json.site_name, $json.site_base_url, $json.author_name, $json.include_inline_toc, $json.updated_by, $json.include_faqs] }}"
+        }
+      },
+      "id": "1be2ddb5-5b32-462d-8c4e-1f0d5d8c883a",
+      "name": "Update Client Settings",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        864,
+        64
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH cfg AS (SELECT * FROM blog_client_settings WHERE id = 1),\ntoday AS (\n  SELECT COUNT(*)::int AS published_today\n  FROM blog_articles, cfg\n  WHERE status = 'published'\n    AND (published_at AT TIME ZONE COALESCE(cfg.timezone, 'Asia/Kolkata'))::date\n      = (NOW() AT TIME ZONE COALESCE(cfg.timezone, 'Asia/Kolkata'))::date\n)\nSELECT\n  (SELECT row_to_json(cfg) FROM cfg) AS settings,\n  (SELECT published_today FROM today) AS published_today,\n  GREATEST((SELECT daily_publish_limit FROM cfg) - (SELECT published_today FROM today), 0)::int AS remaining_today,\n  (SELECT COUNT(*)::int FROM blog_articles WHERE status = 'ready_to_publish') AS staged_ready_articles,\n  (SELECT COUNT(*)::int FROM blog_articles WHERE status = 'published') AS published_total,\n  (SELECT COALESCE(json_object_agg(status, cnt), '{}'::json) FROM (SELECT status, COUNT(*)::int AS cnt FROM blog_queue GROUP BY status) q) AS queue_counts,\n  (SELECT COALESCE(ROUND(AVG(word_count)), 0)::int FROM blog_articles WHERE status = 'published' AND published_at >= NOW() - INTERVAL '7 days') AS avg_word_count_7d,\n  (SELECT COALESCE(ROUND(AVG(seo_score)), 0)::int FROM blog_articles WHERE status = 'published' AND published_at >= NOW() - INTERVAL '7 days') AS avg_seo_score_7d,\n  (SELECT COALESCE(ROUND(AVG(mid_interlinks_count), 1), 0) FROM blog_articles WHERE status = 'published' AND published_at >= NOW() - INTERVAL '7 days') AS avg_mid_interlinks_7d,\n  (SELECT COALESCE(json_agg(json_build_object('id', id, 'category', category, 'service_name', service_name, 'target_url', target_url, 'target_keywords', target_keywords, 'priority', priority) ORDER BY priority ASC), '[]'::json) FROM service_interlinks WHERE is_active = TRUE) AS active_interlinks;",
+        "options": {}
+      },
+      "id": "8a293cc3-292f-4ab5-bff2-dbd06249af47",
+      "name": "Fetch Dashboard Snapshot",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        1168,
+        128
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"error\", error: $json.error || \"validation_error\", message: $json.message, details: $json.details || [] } }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "f38fe78a-f5a7-4c14-b738-0fbee2682452",
+      "name": "Respond 400 Validation Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        672,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"error\", error: \"database_error\", message: $json.message || \"Failed to read or update client settings.\" } }}",
+        "options": {
+          "responseCode": 500
+        }
+      },
+      "id": "ad78e7fe-5a81-4c16-8bb4-b945dd3bb353",
+      "name": "Respond 500 DB Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1536,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"ok\", ...$json } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "0e782653-47cd-4db5-bb91-063d759419f1",
+      "name": "Respond 200 Snapshot",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1552,
+        -80
+      ]
+    }
+  ],
+  "connections": {
+    "Settings API Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate Settings Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Settings Request": {
+      "main": [
+        [
+          {
+            "node": "Is Valid Request?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Valid Request?": {
+      "main": [
+        [
+          {
+            "node": "Is Update Action?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 400 Validation Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Update Action?": {
+      "main": [
+        [
+          {
+            "node": "Update Client Settings",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fetch Dashboard Snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Client Settings": {
+      "main": [
+        [
+          {
+            "node": "Fetch Dashboard Snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 500 DB Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Dashboard Snapshot": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 Snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 500 DB Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "kDRmmwq7m3XCBJdL",
+    "timezone": "Asia/Kolkata",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner",
+    "binaryMode": "separate"
+  },
+  "pinData": {},
+  "description": "Authenticated admin API webhook (POST /webhook/blog-client-settings) allowing client dashboards to read/update daily publish limits, word-count bounds (>=1200), mid-blog interlinks, editorial CMS format mode, and view live SEO metrics."
+}

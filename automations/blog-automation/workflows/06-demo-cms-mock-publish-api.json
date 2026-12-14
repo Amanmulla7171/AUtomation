@@ -1,0 +1,175 @@
+{
+  "name": "06 - Demo CMS Mock Publish API",
+  "nodes": [
+    {
+      "id": "e6d91012-ea4c-4b38-8217-bc323eece03b",
+      "name": "Demo CMS Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "demo-cms-publish",
+        "authentication": "none",
+        "responseMode": "responseNode",
+        "options": {
+          "binaryData": true
+        }
+      },
+      "webhookId": "95df9bc0-d4a9-46ee-b500-9a5ae84bd4ca"
+    },
+    {
+      "id": "1c219d28-04ac-40ca-b362-3506e6ef9836",
+      "name": "Respond Demo CMS Publish",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "options": {
+          "responseCode": 200
+        },
+        "respondWith": "json",
+        "responseBody": "={{ {\n        success: true,\n        status: 'ok',\n        mode: 'demo_mock',\n        data: {\n          id: 'demo-' + Date.now(),\n          status: 'Active',\n          title: $('Demo CMS Webhook').item.json.body?.title || '',\n          slug: $('Demo CMS Webhook').item.json.body?.slug || 'sample-post',\n          url: (($('Demo CMS Webhook').item.json.headers?.['x-forwarded-proto'] || 'https') + '://' + ($('Demo CMS Webhook').item.json.headers?.host || 'localhost:5678') + '/webhook/demo-blog-view?slug=') + encodeURIComponent($('Demo CMS Webhook').item.json.body?.slug || 'sample-post'),\n          cms_format: 'universityvidya_split',\n          has_overview: Boolean($('Demo CMS Webhook').item.json.body?.overview),\n          has_description: Boolean($('Demo CMS Webhook').item.json.body?.description),\n          has_faqs: Boolean($('Demo CMS Webhook').item.json.body?.faqs),\n          has_schema: Boolean($('Demo CMS Webhook').item.json.body?.schema),\n          feature_image_received: Object.keys($binary || {}).length > 0,\n          published_at: $now.toISO()\n        }\n      } }}"
+      }
+    },
+    {
+      "id": "f1243f96-b9f8-42a3-a003-e68177d0d795",
+      "name": "Demo Blog Viewer Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        260
+      ],
+      "parameters": {
+        "authentication": "none",
+        "httpMethod": "GET",
+        "options": {},
+        "path": "demo-blog-view",
+        "responseMode": "responseNode"
+      },
+      "webhookId": "3b78c330-4edc-4273-ac58-ea5ae61718a6"
+    },
+    {
+      "id": "04acd93d-8f03-40d7-8ae1-beea2b60cc1d",
+      "name": "Fetch Demo Article from DB",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        240,
+        260
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {
+          "queryReplacement": "={{ [String($json.query?.slug || '').trim()] }}"
+        },
+        "query": "WITH cfg AS (\n  SELECT site_name, author_name, site_base_url FROM blog_client_settings WHERE id = 1\n)\nSELECT a.id, a.title, a.seo_title, a.slug, a.overview, a.content, a.meta_description,\n       a.og_img_alt, a.image_source, a.category, a.word_count, a.seo_score,\n       a.mid_interlinks_count, a.faqs_json, a.schema_jsonld, a.status, a.blog_url,\n       a.published_at, a.updated_at, cfg.site_name, cfg.author_name\nFROM blog_articles a, cfg\nWHERE ($1 <> '' AND a.slug = $1)\n   OR ($1 = '' AND a.status IN ('published', 'ready_to_publish'))\nORDER BY CASE WHEN a.slug = $1 THEN 0 ELSE 1 END ASC, a.published_at DESC NULLS LAST, a.updated_at DESC\nLIMIT 1;",
+        "resource": "database"
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "2d405bb6-fcd4-4d83-819d-f3bbe0d99129",
+      "name": "Render Demo Blog HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        260
+      ],
+      "parameters": {
+        "jsCode": "const item = $input.first()?.json || {};\nif (!item.id) {\n  return [{\n    json: {\n      statusCode: 404,\n      html: '<!doctype html><html><body style=\"font-family:system-ui;padding:48px;max-width:720px;margin:auto;\"><h1>No Demo Article Found</h1><p>Publish or stage at least one article via Blog Automation v9.1 first.</p></body></html>'\n    }\n  }];\n}\n\nconst esc = (s) => String(s || '')\n  .replace(/&/g, '&amp;')\n  .replace(/</g, '&lt;')\n  .replace(/>/g, '&gt;')\n  .replace(/\"/g, '&quot;');\n\nconst faqs = Array.isArray(item.faqs_json) ? item.faqs_json : [];\nconst faqHtml = faqs.map((f, idx) => `\n  <details class=\"faq-item\"${idx === 0 ? ' open' : ''}>\n    <summary>${esc(f.question)}</summary>\n    <div class=\"faq-answer\"><p>${esc(f.answer)}</p></div>\n  </details>\n`).join('\\n');\n\nlet bodyHtml = String(item.content || '');\nconst ov = String(item.overview || '').trim();\nif (ov && bodyHtml.trim().startsWith(ov)) {\n  bodyHtml = bodyHtml.trim().slice(ov.length).trim();\n}\nif (faqs.length > 0) {\n  bodyHtml = bodyHtml.replace(/<h2\\b[^>]*>\\s*(?:<strong\\b[^>]*>)?\\s*Frequently Asked Questions\\s*(?:<\\/strong>)?\\s*<\\/h2>[\\s\\S]*$/i, '').trim();\n}\n\nconst schemaJson = item.schema_jsonld ? JSON.stringify(item.schema_jsonld) : '';\nconst readMins = Math.max(1, Math.round((Number(item.word_count) || 1200) / 220));\nconst dateStr = item.published_at || item.updated_at || new Date().toISOString();\n\nconst html = `<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\" />\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n  <title>${esc(item.seo_title || item.title)}</title>\n  <meta name=\"description\" content=\"${esc(item.meta_description)}\" />\n  ${schemaJson ? `<script type=\"application/ld+json\">${schemaJson}</script>` : ''}\n  <style>\n    :root { --bg:#f8fafc; --card:#ffffff; --ink:#0f172a; --muted:#475569; --accent:#1d4ed8; --border:#e2e8f0; }\n    body { margin:0; font-family:Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif; background:var(--bg); color:var(--ink); line-height:1.75; }\n    .topbar { background:#0f172a; color:#f8fafc; padding:12px 24px; font-size:13px; display:flex; flex-wrap:wrap; gap:14px; justify-content:space-between; align-items:center; }\n    .badge { background:#1e293b; border:1px solid #334155; padding:4px 10px; border-radius:999px; color:#93c5fd; font-weight:600; }\n    .container { max-width:860px; margin:32px auto 64px; background:var(--card); border:1px solid var(--border); border-radius:16px; overflow:hidden; box-shadow:0 8px 30px rgba(15,23,42,.06); }\n    .hero-img { width:100%; max-height:440px; object-fit:cover; display:block; background:#e2e8f0; }\n    .article-wrap { padding:36px 44px 48px; }\n    .crumbs { font-size:13px; color:var(--muted); margin-bottom:14px; }\n    .cat-pill { display:inline-block; background:#dbeafe; color:#1e40af; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; padding:4px 10px; border-radius:6px; margin-bottom:14px; }\n    h1 { font-size:34px; line-height:1.22; margin:0 0 14px; color:#0f172a; }\n    .meta-row { display:flex; flex-wrap:wrap; gap:16px; font-size:14px; color:var(--muted); padding-bottom:20px; border-bottom:1px solid var(--border); margin-bottom:24px; }\n    .overview-box { font-size:18px; color:#1e293b; margin-bottom:24px; }\n    .editorial h2 { font-size:24px; line-height:1.3; margin:32px 0 12px; color:#0f172a; }\n    .editorial h3 { font-size:19px; margin:22px 0 8px; color:#1e293b; }\n    .editorial p { margin:0 0 16px; font-size:16.5px; color:#334155; }\n    .editorial a { color:var(--accent); font-weight:600; text-decoration:underline; text-underline-offset:3px; }\n    .editorial ul, .editorial ol { margin:0 0 18px 22px; color:#334155; }\n    .editorial li { margin-bottom:6px; }\n    .editorial table { width:100%; border-collapse:collapse; margin:20px 0; font-size:15px; }\n    .editorial th, .editorial td { border:1px solid var(--border); padding:10px 12px; text-align:left; }\n    .editorial th { background:#f1f5f9; }\n    .faqs { margin-top:42px; padding-top:28px; border-top:1px solid var(--border); }\n    .faqs h2 { font-size:24px; margin:0 0 16px; }\n    .faq-item { border:1px solid var(--border); border-radius:10px; padding:14px 18px; margin-bottom:12px; background:#f8fafc; }\n    .faq-item summary { font-weight:600; cursor:pointer; color:#0f172a; }\n    .faq-answer p { margin:10px 0 0; color:#475569; font-size:15.5px; }\n    @media (max-width: 640px) { .article-wrap { padding:24px 20px; } h1 { font-size:26px; } }\n  </style>\n</head>\n<body>\n  <div class=\"topbar\">\n    <span><strong>${esc(item.site_name || 'GrowMedia Digital')}</strong> — Live Client Demo Blog Preview</span>\n    <div style=\"display:flex;gap:8px;flex-wrap:wrap;\">\n      <span class=\"badge\">Status: ${esc(item.status)}</span>\n      <span class=\"badge\">${esc(item.word_count)} words</span>\n      <span class=\"badge\">SEO Score: ${esc(item.seo_score)}/100</span>\n      <span class=\"badge\">${esc(item.mid_interlinks_count)} Mid Links</span>\n      <span class=\"badge\">${faqs.length} FAQs + JSON-LD</span>\n    </div>\n  </div>\n  <article class=\"container\">\n    ${item.image_source ? `<img class=\"hero-img\" src=\"${esc(item.image_source)}\" alt=\"${esc(item.og_img_alt || item.title)}\" />` : ''}\n    <div class=\"article-wrap\">\n      <div class=\"crumbs\">Home &rsaquo; Blog &rsaquo; ${esc(item.category || 'General')}</div>\n      <span class=\"cat-pill\">${esc(item.category || 'General')}</span>\n      <h1>${esc(item.title)}</h1>\n      <div class=\"meta-row\">\n        <span>By <strong>${esc(item.author_name || 'Editorial Team')}</strong></span>\n        <span>${readMins} min read</span>\n        <span>${esc(String(dateStr).slice(0, 10))}</span>\n        <span>Slug: <code>/${esc(item.slug)}</code></span>\n      </div>\n      <div class=\"overview-box\">${ov}</div>\n      <div class=\"editorial\">${bodyHtml}</div>\n      ${faqs.length > 0 ? `<section class=\"faqs\"><h2>Frequently Asked Questions</h2>${faqHtml}</section>` : ''}\n    </div>\n  </article>\n</body>\n</html>`;\n\nreturn [{ json: { statusCode: 200, html } }];"
+      }
+    },
+    {
+      "id": "ccc36b12-73fd-440d-bc89-301f19f09080",
+      "name": "Respond Demo Blog HTML",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        720,
+        260
+      ],
+      "parameters": {
+        "options": {
+          "responseCode": "={{ $json.statusCode || 200 }}",
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        },
+        "respondWith": "text",
+        "responseBody": "={{ $json.html }}"
+      }
+    }
+  ],
+  "connections": {
+    "Demo CMS Webhook": {
+      "main": [
+        [
+          {
+            "node": "Respond Demo CMS Publish",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Demo Blog Viewer Webhook": {
+      "main": [
+        [
+          {
+            "node": "Fetch Demo Article from DB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Demo Article from DB": {
+      "main": [
+        [
+          {
+            "node": "Render Demo Blog HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render Demo Blog HTML": {
+      "main": [
+        [
+          {
+            "node": "Respond Demo Blog HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "kDRmmwq7m3XCBJdL",
+    "timezone": "Asia/Kolkata"
+  },
+  "pinData": {},
+  "description": "Demo-only mock CMS receiver webhook (POST /webhook/demo-cms-publish) allowing end-to-end live-publish demos without touching a real production website API."
+}

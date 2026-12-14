@@ -1,0 +1,42 @@
+services:
+  blog-dashboard:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile
+    container_name: blog-dashboard
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-3090}:3080"
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.blog-dashboard.rule=Host(`${DASHBOARD_HOST}`)
+      - traefik.http.routers.blog-dashboard.entrypoints=websecure
+      - traefik.http.routers.blog-dashboard.tls=true
+      - traefik.http.routers.blog-dashboard.tls.certresolver=letsencrypt
+      - traefik.http.services.blog-dashboard.loadbalancer.server.port=3080
+    environment:
+      PORT: 3080
+      PGHOST: postgres
+      PGPORT: 5432
+      PGUSER: ${POSTGRES_USER:-n8n_user}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      PGDATABASE: ${BLOG_PG_DB:-blog_automation}
+      DASHBOARD_ACCESS_KEY: ${DASHBOARD_ACCESS_KEY:-}
+      N8N_BASE_URL: http://n8n:5678
+      N8N_PUBLIC_URL: https://${N8N_PUBLIC_DOMAIN:-n8n-9npp.srv2267531.hstgr.cloud}
+      N8N_WEBHOOK_HEADER_NAME: ${N8N_WEBHOOK_HEADER_NAME:-X-API-Key}
+      N8N_WEBHOOK_HEADER_VALUE: ${N8N_WEBHOOK_HEADER_VALUE:-}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3080/api/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks:
+      - automation-net
+      - root_default
+
+networks:
+  automation-net:
+    external: true
+  root_default:
+    external: true

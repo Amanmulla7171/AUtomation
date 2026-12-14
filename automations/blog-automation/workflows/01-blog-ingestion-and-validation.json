@@ -1,0 +1,657 @@
+{
+  "name": "01 - Blog Ingestion & Validation",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Blog Automation — Excel / CSV Upload",
+        "formDescription": "Upload an Excel (.xlsx / .xls) or CSV file with columns: title, keywords, prompt, category (optional), image_source (optional URL / Google Drive link), min_words (optional >=1200), max_words (optional), target_keywords (optional), priority (optional).",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Upload Excel or CSV File",
+              "fieldType": "file",
+              "fieldName": "upload_excel",
+              "multipleFiles": false,
+              "acceptFileTypes": ".xlsx,.xls,.csv",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {
+          "appendAttribution": false,
+          "path": "blog-excel-upload"
+        }
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        -1760,
+        -240
+      ],
+      "id": "622ff879-1b84-40ca-8823-a9e61c2aa1ff",
+      "name": "On Form Submission",
+      "webhookId": "499beb29-6d92-4166-a7b3-a1953f263269"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nreturn items.map(item => {\n  const binary = item.binary || {};\n  const keys = Object.keys(binary);\n  if (keys.length === 0) throw new Error('No uploaded file received.');\n  const fileKey = binary.data ? 'data' : (binary.upload_excel ? 'upload_excel' : keys[0]);\n  const uploadedFile = binary[fileKey];\n  if (!uploadedFile) throw new Error('Uploaded file binary is missing.');\n\n  const nameExt = String(uploadedFile.fileName || '').split('.').pop().toLowerCase();\n  const ext = String(uploadedFile.fileExtension || nameExt || '').toLowerCase();\n  const mime = String(uploadedFile.mimeType || '').toLowerCase();\n  let detectedType = 'unsupported';\n  if (ext === 'csv' || mime.includes('csv')) detectedType = 'csv';\n  else if (ext === 'xlsx' || mime.includes('spreadsheetml')) detectedType = 'xlsx';\n  else if (ext === 'xls' || mime.includes('ms-excel')) detectedType = 'xls';\n\n  if (detectedType === 'unsupported') {\n    throw new Error(`Unsupported file format (${ext || mime || 'unknown'}). Upload XLSX, XLS, or CSV.`);\n  }\n\n  return {\n    json: {\n      ...item.json,\n      detected_file_type: detectedType,\n      trigger_source: 'form',\n      upload_status: 'received'\n    },\n    binary: {\n      ...binary,\n      data: uploadedFile\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1312,
+        -112
+      ],
+      "id": "81bd349e-f8d7-45d3-b42d-04e55ff0c023",
+      "name": "Normalize Uploaded File",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "function generateBatchId() {\n  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {\n    const r = Math.floor(Math.random() * 16);\n    const v = c === 'x' ? r : (r & 0x3 | 0x8);\n    return v.toString(16);\n  });\n}\nreturn $input.all().map(item => ({\n  json: {\n    ...item.json,\n    batch_id: generateBatchId(),\n    batch_file_name: item.binary?.data?.fileName || item.json.fileName || 'uploaded-file',\n    batch_created_at: new Date().toISOString()\n  },\n  binary: item.binary\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1088,
+        -128
+      ],
+      "id": "8140aba0-ff89-4bb9-847b-97f10147d5a8",
+      "name": "Create Batch ID"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO blog_upload_batches (batch_id, file_name, status) VALUES ($1::uuid, $2, 'processing') RETURNING batch_id, file_name, status, created_at;",
+        "options": {
+          "queryReplacement": "={{ [$json.batch_id, $json.batch_file_name] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        -880,
+        -128
+      ],
+      "id": "32188e6b-783b-4d21-9fa8-d921f8ea27f5",
+      "name": "Create Batch Record",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const original = $('Create Batch ID').first();\nconst dbRes = $input.first();\nreturn [{ json: { ...original.json, ...dbRes.json }, binary: original.binary }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -672,
+        -144
+      ],
+      "id": "fe7f2765-3491-4e51-bfc7-7dacdc889b27",
+      "name": "Restore Upload Context"
+    },
+    {
+      "parameters": {
+        "mode": "expression",
+        "output": "={{ ({ csv: 0, xlsx: 1, xls: 2 })[$json.detected_file_type] ?? 3 }}",
+        "looseTypeValidation": true
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        -464,
+        -176
+      ],
+      "id": "b6009f78-c3b4-403f-9195-5a894b7f429f",
+      "name": "Route by File Type"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        -192,
+        -288
+      ],
+      "id": "a58b63de-0e7f-4405-a7b6-fc6d07cfbaa2",
+      "name": "Extract CSV",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "xlsx",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        -192,
+        -160
+      ],
+      "id": "e589b0ee-dbde-400b-b13d-fa845c45d49a",
+      "name": "Extract XLSX",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "xls",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        -176,
+        16
+      ],
+      "id": "18bc9aba-7651-4b35-9056-2651d5cabc9d",
+      "name": "Extract XLS",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst batch = $('Create Batch ID').first().json;\nconst output = [];\nconst seenTitles = new Set();\n\nfunction normalizeImageUrl(raw) {\n  let u = String(raw ?? '').trim();\n  if (!u) return null;\n  const mdMatch = u.match(/\\((https?:\\/\\/[^\\s)]+)\\)/i) || u.match(/(https?:\\/\\/[^\\s\\]>]+)/i);\n  if (mdMatch) u = mdMatch[1].trim();\n  const driveFile = u.match(/drive\\.google\\.com\\/file\\/d\\/([a-zA-Z0-9_-]+)/i);\n  const driveOpen = u.match(/drive\\.google\\.com\\/open\\?id=([a-zA-Z0-9_-]+)/i);\n  if (driveFile) u = `https://drive.google.com/uc?export=download&id=${driveFile[1]}`;\n  else if (driveOpen) u = `https://drive.google.com/uc?export=download&id=${driveOpen[1]}`;\n  if (/dropbox\\.com\\//i.test(u)) {\n    u = u.replace(/([?&])dl=0\\b/i, '$1dl=1');\n    if (!/[?&]dl=1\\b/i.test(u)) u += (u.includes('?') ? '&' : '?') + 'dl=1';\n  }\n  return u;\n}\n\nfunction normalizeRowKeys(raw) {\n  const norm = {};\n  for (const [k, v] of Object.entries(raw || {})) {\n    const cleanKey = String(k).trim().toLowerCase().replace(/[\\s-]+/g, '_');\n    if (norm[cleanKey] === undefined || String(norm[cleanKey]).trim() === '') {\n      norm[cleanKey] = v;\n    }\n  }\n  return norm;\n}\n\nfor (let i = 0; i < items.length; i++) {\n  const raw = items[i].json || {};\n  const data = normalizeRowKeys(raw);\n  const title = String(data.title ?? data.blog_title ?? '').trim();\n  const keyword = String(data.keyword ?? data.keywords ?? data.primary_keyword ?? '').trim();\n  const prompt = String(data.prompt ?? data.description ?? data.topic_prompt ?? '').trim();\n  const category = String(data.category ?? 'general').trim().toLowerCase() || 'general';\n  const rawImg = data.image_source ?? data.image_url ?? data.feature_image ?? data.image ?? '';\n  const imageSource = normalizeImageUrl(rawImg);\n  const priority = Number(data.priority ?? 10) || 10;\n  const publishMode = String(data.publish_mode ?? 'auto').trim().toLowerCase() === 'review' ? 'review' : 'auto';\n  const targetKeywords = String(data.target_keywords ?? '').trim() || null;\n\n  const rawMin = data.min_words ?? data.word_count_min ?? '';\n  const rawMax = data.max_words ?? data.word_count_max ?? '';\n  const hasMin = String(rawMin).trim() !== '';\n  const hasMax = String(rawMax).trim() !== '';\n  const minWords = hasMin ? Number(rawMin) : null;\n  const maxWords = hasMax ? Number(rawMax) : null;\n  const rowNumber = raw.rowNumber ?? raw.row_number ?? (i + 2);\n\n  if (!title && !keyword && !prompt) continue;\n\n  const errors = [];\n  if (!title) errors.push('Missing blog title');\n  if (!keyword) errors.push('Missing keywords');\n  if (!prompt) errors.push('Missing generation prompt');\n  if (title.length > 200) errors.push('Title exceeds 200 characters');\n  if (keyword.length > 1000) errors.push('Keywords exceed 1000 characters');\n  if (prompt.length > 10000) errors.push('Prompt exceeds 10000 characters');\n\n  if (imageSource && !/^https?:\\/\\/[^\\s]+\\.[^\\s]+/i.test(imageSource)) {\n    errors.push('Invalid image_source URL (must start with http:// or https://)');\n  }\n  if (minWords !== null && (!Number.isInteger(minWords) || minWords < 1200 || minWords > 4000)) {\n    errors.push('min_words must be an integer between 1200 and 4000');\n  }\n  if (maxWords !== null && (!Number.isInteger(maxWords) || maxWords < 1600 || maxWords > 5000)) {\n    errors.push('max_words must be an integer between 1600 and 5000');\n  }\n  if (minWords !== null && maxWords !== null && maxWords < minWords + 400) {\n    errors.push('max_words must be at least min_words + 400');\n  }\n\n  const normalizedTitle = title.toLowerCase().replace(/\\s+/g, ' ').trim();\n  if (normalizedTitle && seenTitles.has(normalizedTitle)) {\n    errors.push('Duplicate title in uploaded file');\n  }\n\n  if (errors.length > 0) {\n    output.push({\n      json: {\n        rowNumber, title, keywords: keyword, prompt, category, image_source: imageSource,\n        priority, publish_mode: publishMode, min_words: minWords, max_words: maxWords, target_keywords: targetKeywords,\n        batch_id: batch.batch_id, batch_file_name: batch.batch_file_name,\n        recordType: 'invalid', validationErrors: errors\n      }\n    });\n  } else {\n    seenTitles.add(normalizedTitle);\n    output.push({\n      json: {\n        rowNumber, title, keywords: keyword, prompt, category, image_source: imageSource,\n        priority, publish_mode: publishMode, min_words: minWords, max_words: maxWords, target_keywords: targetKeywords,\n        batch_id: batch.batch_id, batch_file_name: batch.batch_file_name,\n        recordType: 'valid', validationErrors: []\n      }\n    });\n  }\n}\n\nif (output.length === 0) {\n  throw new Error('Uploaded file contains no non-empty blog rows.');\n}\n\nreturn output;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        64,
+        -176
+      ],
+      "id": "84d58a07-fbda-4361-867e-7f8649eb6d43",
+      "name": "Validate & Flatten Rows",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "options": {
+          "reset": false
+        }
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        272,
+        96
+      ],
+      "id": "53edb23b-e1f3-4167-bba1-d0a79b1bd819",
+      "name": "Process Blog Records"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "531496f4-6ecb-4fa5-b29a-afc0f1a26e6d",
+              "leftValue": "={{ $json.recordType === 'valid' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        496,
+        112
+      ],
+      "id": "02ecba3d-cec8-4eca-8fbb-92880649b737",
+      "name": "Is Row Valid?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH input_data AS (\n    SELECT\n        TRIM($1::text) AS title,\n        TRIM($2::text) AS keywords,\n        TRIM($3::text) AS prompt,\n        $4::uuid AS batch_id,\n        $5::integer AS row_number,\n        COALESCE(NULLIF(TRIM($6::text), ''), 'general') AS category,\n        NULLIF(TRIM($7::text), '') AS image_source,\n        COALESCE($8::integer, 10) AS priority,\n        COALESCE(NULLIF(TRIM($9::text), ''), 'auto') AS publish_mode,\n        $10::integer AS min_words,\n        $11::integer AS max_words,\n        NULLIF(TRIM($12::text), '') AS target_keywords,\n        MD5(\n            LOWER(REGEXP_REPLACE(TRIM($1::text), '\\s+', ' ', 'g')) || '|' ||\n            LOWER(REGEXP_REPLACE(TRIM($2::text), '\\s+', ' ', 'g')) || '|' ||\n            LOWER(REGEXP_REPLACE(TRIM($3::text), '\\s+', ' ', 'g'))\n        ) AS dedupe_key\n),\ninserted AS (\n    INSERT INTO blog_queue (title, keywords, prompt, dedupe_key, status, batch_id, category, image_source, priority, publish_mode, min_words, max_words, target_keywords)\n    SELECT inp.title, inp.keywords, inp.prompt, inp.dedupe_key, 'pending', inp.batch_id, inp.category, inp.image_source, inp.priority, inp.publish_mode, inp.min_words, inp.max_words, inp.target_keywords\n    FROM input_data AS inp\n    ON CONFLICT (dedupe_key) DO NOTHING\n    RETURNING id, title, dedupe_key, status, batch_id\n)\nSELECT 'inserted' AS result, ins.id, ins.title, ins.dedupe_key, ins.status, ins.batch_id, inp.row_number\nFROM inserted AS ins CROSS JOIN input_data AS inp\nUNION ALL\nSELECT 'duplicate' AS result, NULL::bigint AS id, inp.title, inp.dedupe_key, NULL::varchar AS status, inp.batch_id, inp.row_number\nFROM input_data AS inp\nWHERE NOT EXISTS (SELECT 1 FROM inserted);",
+        "options": {
+          "queryReplacement": "={{ [$json.title, $json.keywords, $json.prompt, $json.batch_id, $json.rowNumber, $json.category || 'general', $json.image_source || null, $json.priority || 10, $json.publish_mode || 'auto', $json.min_words || null, $json.max_words || null, $json.target_keywords || null] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        688,
+        96
+      ],
+      "id": "2a0d251a-ff03-4100-95ae-e50b3821d42f",
+      "name": "Insert Unique Blog Request",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "01bd7f08-95e2-4c49-a5af-d169aaf7751b",
+              "leftValue": "={{ $json.result }}",
+              "rightValue": "inserted",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        880,
+        96
+      ],
+      "id": "20e1b52d-dc16-418a-ae6c-a77200fd3f0d",
+      "name": "Inserted or Duplicate?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO blog_duplicate_logs (title, dedupe_key, source_row_number, reason, batch_id) VALUES ($1, $2, $3, $4, $5::uuid) RETURNING id;",
+        "options": {
+          "queryReplacement": "={{ [$json.title, $json.dedupe_key, $json.row_number, 'Duplicate blog request detected', $json.batch_id] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        1296,
+        112
+      ],
+      "id": "eec1f566-388a-4a0f-b3b6-8aea26509d0e",
+      "name": "Log Duplicate Request",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO blog_validation_errors (title, row_number, errors, batch_id) VALUES ($1, $2, $3::jsonb, $4::uuid) RETURNING id;",
+        "options": {
+          "queryReplacement": "={{ [$json.title || 'Missing title', $json.rowNumber, JSON.stringify($json.validationErrors || []), $json.batch_id] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        1072,
+        144
+      ],
+      "id": "87c2e26a-d64a-40d0-a411-d06314f844f9",
+      "name": "Log Invalid Request",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH counts AS (\n    SELECT\n        (SELECT COUNT(*) FROM blog_queue WHERE batch_id = $1::uuid) AS accepted_count,\n        (SELECT COUNT(DISTINCT source_row_number) FROM blog_duplicate_logs WHERE batch_id = $1::uuid) AS duplicate_count,\n        (SELECT COUNT(DISTINCT row_number) FROM blog_validation_errors WHERE batch_id = $1::uuid) AS invalid_count\n)\nUPDATE blog_upload_batches AS b\nSET\n    accepted_count = c.accepted_count,\n    duplicate_count = c.duplicate_count,\n    invalid_count = c.invalid_count,\n    total_rows = (c.accepted_count + c.duplicate_count + c.invalid_count),\n    error_count = 0,\n    status = 'completed',\n    completed_at = NOW()\nFROM counts AS c\nWHERE b.batch_id = $1::uuid\nRETURNING b.batch_id, b.file_name, b.total_rows, b.accepted_count, b.duplicate_count, b.invalid_count, b.status, b.completed_at;",
+        "options": {
+          "queryReplacement": "={{ [$('Create Batch ID').first().json.batch_id] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        592,
+        -288
+      ],
+      "id": "01fc2485-d613-4faf-ac78-41c4295ec959",
+      "name": "Update Upload Batch Summary",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "executeOnce": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "completionTitle": "Upload Processed Successfully",
+        "completionMessage": "=File: {{ $json.file_name }}\nBatch ID: {{ $json.batch_id }}\n\nTotal Rows Processed: {{ $json.total_rows }}\nAccepted & Queued: {{ $json.accepted_count }}\nSkipped Duplicates: {{ $json.duplicate_count }}\nValidation Errors: {{ $json.invalid_count }}\n\nYour queued articles will be published automatically according to the daily schedule.",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 1,
+      "position": [
+        832,
+        -304
+      ],
+      "id": "da986c85-5efd-40fa-b325-fd6cce5d9267",
+      "name": "Form Completion Summary",
+      "webhookId": "79687945-902a-40b8-8899-3afe1a2d8134"
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "completionTitle": "Upload Failed",
+        "completionMessage": "=We could not process your uploaded file.\n\nError: {{ $json.error?.message || $json.message || 'Invalid spreadsheet or server error' }}\n\nPlease verify your file is .xlsx, .xls, or .csv and includes the required columns: title, keywords, prompt.",
+        "options": {}
+      },
+      "id": "485e21a8-79db-4663-be34-9914d8949cf2",
+      "name": "Form Error Ending",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        960,
+        -96
+      ],
+      "webhookId": "a4741b91-a157-485f-8f01-28037f7006b1"
+    }
+  ],
+  "connections": {
+    "On Form Submission": {
+      "main": [
+        [
+          {
+            "node": "Normalize Uploaded File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Uploaded File": {
+      "main": [
+        [
+          {
+            "node": "Create Batch ID",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Form Error Ending",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Batch ID": {
+      "main": [
+        [
+          {
+            "node": "Create Batch Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Batch Record": {
+      "main": [
+        [
+          {
+            "node": "Restore Upload Context",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Form Error Ending",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore Upload Context": {
+      "main": [
+        [
+          {
+            "node": "Route by File Type",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by File Type": {
+      "main": [
+        [
+          {
+            "node": "Extract CSV",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extract XLSX",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extract XLS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract CSV": {
+      "main": [
+        [
+          {
+            "node": "Validate & Flatten Rows",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Form Error Ending",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract XLSX": {
+      "main": [
+        [
+          {
+            "node": "Validate & Flatten Rows",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Form Error Ending",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract XLS": {
+      "main": [
+        [
+          {
+            "node": "Validate & Flatten Rows",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Form Error Ending",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate & Flatten Rows": {
+      "main": [
+        [
+          {
+            "node": "Process Blog Records",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Form Error Ending",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Blog Records": {
+      "main": [
+        [
+          {
+            "node": "Update Upload Batch Summary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Is Row Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Row Valid?": {
+      "main": [
+        [
+          {
+            "node": "Insert Unique Blog Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Invalid Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert Unique Blog Request": {
+      "main": [
+        [
+          {
+            "node": "Inserted or Duplicate?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Inserted or Duplicate?": {
+      "main": [
+        [
+          {
+            "node": "Process Blog Records",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Duplicate Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Duplicate Request": {
+      "main": [
+        [
+          {
+            "node": "Process Blog Records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Invalid Request": {
+      "main": [
+        [
+          {
+            "node": "Process Blog Records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Upload Batch Summary": {
+      "main": [
+        [
+          {
+            "node": "Form Completion Summary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Form Error Ending",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true,
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "kDRmmwq7m3XCBJdL",
+    "timezone": "Asia/Kolkata",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "pinData": {},
+  "description": "Ingests Excel/CSV blog topic batches via n8n Form Upload, validates SEO fields (>=1200 word overrides and image URLs), deduplicates, and queues jobs in PostgreSQL."
+}

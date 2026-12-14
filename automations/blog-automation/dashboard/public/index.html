@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Autonomous SEO Blog Studio — Client Dashboard</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="authGate" class="auth-overlay hidden">
+    <div class="auth-card">
+      <h2>Client Portal Access</h2>
+      <p>Enter your dashboard passcode to view blog metrics, preview posts, and manage publishing settings.</p>
+      <form id="authForm">
+        <input id="authKeyInput" type="password" placeholder="Enter dashboard passcode" required />
+        <button type="submit" class="btn btn-primary">Unlock Dashboard</button>
+      </form>
+      <p id="authError" class="error-text hidden"></p>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <div>
+          <strong id="brandSiteName">Blog Automation Studio</strong>
+          <span class="muted small">Autonomous SEO Pipeline &amp; Client Portal</span>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="statusBadge" class="pill pill-green">Publishing Active</span>
+        <button id="btnPauseToggle" class="btn btn-secondary">Pause Publishing</button>
+        <button id="btnPublishNow" class="btn btn-primary">Run Publisher Now</button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="overview">Overview</button>
+      <button class="tab" data-tab="articles">Articles &amp; Preview</button>
+      <button class="tab" data-tab="queue">Queue &amp; Upload</button>
+      <button class="tab" data-tab="settings">Client Settings</button>
+      <button class="tab" data-tab="interlinks">Interlinks &amp; Logs</button>
+    </nav>
+
+    <div id="toast" class="toast hidden"></div>
+
+    <main class="main-content">
+      <!-- OVERVIEW -->
+      <section id="tab-overview" class="tab-panel active">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Published Today</div>
+            <div class="kpi-value" id="kpiToday">0 / 5</div>
+            <div class="kpi-sub" id="kpiRemaining">0 slots remaining today</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Total Published</div>
+            <div class="kpi-value" id="kpiPublishedTotal">0</div>
+            <div class="kpi-sub" id="kpiStaged">0 staged / ready</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Queue Pending</div>
+            <div class="kpi-value" id="kpiQueuePending">0</div>
+            <div class="kpi-sub" id="kpiQueueFailed">0 failed · 0 processing</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">7-Day Avg SEO Score</div>
+            <div class="kpi-value" id="kpiSeoScore">0 / 100</div>
+            <div class="kpi-sub" id="kpiWordsLinks">0 avg words · 0 mid-links</div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head">
+              <h3>Active Client Configuration</h3>
+              <button class="btn btn-link" data-jump="settings">Edit All Settings &rarr;</button>
+            </div>
+            <div id="overviewConfigSummary" class="config-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Quick Feature Switches</h3>
+              <span class="muted small">Applies to next queued blog</span>
+            </div>
+            <div class="switch-list">
+              <label class="switch-row">
+                <div>
+                  <strong>Include FAQ Section &amp; Schema</strong>
+                  <div class="muted small">Generate 5–8 Q&amp;As at the end of articles (OFF removes FAQs cleanly)</div>
+                </div>
+                <input id="quickFaqToggle" type="checkbox" class="toggle-input" />
+              </label>
+              <label class="switch-row">
+                <div>
+                  <strong>Inline Table of Contents</strong>
+                  <div class="muted small">Insert clickable H2 jump links at the top of the article body</div>
+                </div>
+                <input id="quickTocToggle" type="checkbox" class="toggle-input" />
+              </label>
+              <label class="switch-row">
+                <div>
+                  <strong>Pause Autonomous Publishing</strong>
+                  <div class="muted small">Temporarily hold scheduled runs without touching n8n workflows</div>
+                </div>
+                <input id="quickPauseToggle" type="checkbox" class="toggle-input" />
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Latest Articles</h3>
+            <button class="btn btn-link" data-jump="articles">View All &rarr;</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Title</th>
+                  <th>Category</th>
+                  <th>Words</th>
+                  <th>SEO</th>
+                  <th>Links / FAQs</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="overviewArticlesBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ARTICLES -->
+      <section id="tab-articles" class="tab-panel">
+        <div class="card">
+          <div class="card-head">
+            <h3>Generated &amp; Published Articles</h3>
+            <button id="btnRefreshArticles" class="btn btn-secondary">Refresh</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Title &amp; Slug</th>
+                  <th>Category</th>
+                  <th>Words</th>
+                  <th>SEO Score</th>
+                  <th>Mid Links</th>
+                  <th>FAQs</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="articlesTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- QUEUE & UPLOAD -->
+      <section id="tab-queue" class="tab-panel">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head">
+              <h3>Upload Excel / CSV Batch</h3>
+              <a id="n8nFormLink" href="#" target="_blank" rel="noopener" class="btn btn-link">Open n8n Form &nearr;</a>
+            </div>
+            <p class="muted small">Uploads directly to n8n webhook ingestion (`01A`). Columns: `title`, `keywords`, `prompt`, `category`, `image_source`, `min_words`, `max_words`, `priority`, `publish_mode`.</p>
+            <form id="uploadForm" class="stack">
+              <input id="uploadFileInput" type="file" accept=".xlsx,.xls,.csv" required />
+              <button type="submit" class="btn btn-primary">Upload &amp; Queue Batch</button>
+            </form>
+            <pre id="uploadResult" class="code-box hidden"></pre>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Add Single Blog Topic</h3>
+              <span class="muted small">Checks duplicate hash automatically</span>
+            </div>
+            <form id="quickQueueForm" class="form-grid">
+              <label class="full">Title *
+                <input name="title" required placeholder="e.g. Enterprise Technical SEO Audit Checklist 2026" />
+              </label>
+              <label class="full">SEO Keywords (comma-separated) *
+                <input name="keywords" required placeholder="technical seo audit, crawl budget, site speed" />
+              </label>
+              <label class="full">Content Prompt / Brief *
+                <textarea name="prompt" rows="3" required placeholder="Describe scope, audience, and sections to cover..."></textarea>
+              </label>
+              <label>Category
+                <input name="category" value="seo" placeholder="seo" />
+              </label>
+              <label>Feature Image URL
+                <input name="image_source" placeholder="https://..." />
+              </label>
+              <label>Min Words (optional)
+                <input name="min_words" type="number" min="1200" max="4000" placeholder="1200" />
+              </label>
+              <label>Max Words (optional)
+                <input name="max_words" type="number" min="1600" max="5000" placeholder="3000" />
+              </label>
+              <label>Priority
+                <input name="priority" type="number" value="5" min="1" max="100" />
+              </label>
+              <label>Publish Mode
+                <select name="publish_mode">
+                  <option value="auto">Auto-Publish</option>
+                  <option value="review">Stage for Review</option>
+                </select>
+              </label>
+              <div class="full">
+                <button type="submit" class="btn btn-primary">Add to Queue</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Queue Jobs</h3>
+            <button id="btnRefreshQueue" class="btn btn-secondary">Refresh Queue</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Title &amp; Keywords</th>
+                  <th>Category</th>
+                  <th>Mode</th>
+                  <th>Attempts</th>
+                  <th>Status</th>
+                  <th>Error / Notes</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="queueTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section id="tab-settings" class="tab-panel">
+        <div class="card">
+          <div class="card-head">
+            <h3>Client Publishing &amp; SEO Settings</h3>
+            <span class="muted small">Stored in PostgreSQL (`blog_client_settings`)</span>
+          </div>
+          <form id="settingsForm" class="form-grid">
+            <label>Daily Publish Limit (1–10)
+              <input name="daily_publish_limit" type="number" min="1" max="10" required />
+            </label>
+            <label>Mid-Blog Interlinks (1–5)
+              <input name="mid_interlink_count" type="number" min="1" max="5" required />
+            </label>
+            <label>Min Words (1200–4000)
+              <input name="min_words" type="number" min="1200" max="4000" required />
+            </label>
+            <label>Target Words (1200–5000)
+              <input name="target_words" type="number" min="1200" max="5000" required />
+            </label>
+            <label>Max Words (1600–5000)
+              <input name="max_words" type="number" min="1600" max="5000" required />
+            </label>
+            <label>CMS Payload Format Mode
+              <select name="cms_format_mode">
+                <option value="single_html">single_html (Overview + Body + FAQs in description — for 5-field API)</option>
+                <option value="universityvidya_split">universityvidya_split (Body only in description)</option>
+              </select>
+            </label>
+            <label>Include FAQs?
+              <select name="include_faqs">
+                <option value="true">Enabled (TRUE)</option>
+                <option value="false">Disabled (FALSE)</option>
+              </select>
+            </label>
+            <label>Include Inline TOC?
+              <select name="include_inline_toc">
+                <option value="false">Disabled (FALSE)</option>
+                <option value="true">Enabled (TRUE)</option>
+              </select>
+            </label>
+            <label>Publishing Status
+              <select name="is_publishing_paused">
+                <option value="false">Active (FALSE)</option>
+                <option value="true">Paused (TRUE)</option>
+              </select>
+            </label>
+            <label>Timezone
+              <input name="timezone" placeholder="Asia/Kolkata" required />
+            </label>
+            <label>Client Site Name
+              <input name="site_name" required />
+            </label>
+            <label>Author Name
+              <input name="author_name" required />
+            </label>
+            <label class="full">Client Website Base URL
+              <input name="site_base_url" placeholder="https://www.yourclientdomain.com" required />
+            </label>
+            <label class="full">Website Publish API Endpoint (`publish_endpoint_url`)
+              <input name="publish_endpoint_url" placeholder="https://api.yourclientdomain.com/api/blogs" required />
+            </label>
+            <label>Default Fallback Image URL (optional)
+              <input name="default_image_url" placeholder="https://..." />
+            </label>
+            <label>Admin Alert Email
+              <input name="admin_alert_email" type="email" required />
+            </label>
+            <div class="full">
+              <button type="submit" class="btn btn-primary">Save Settings</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- INTERLINKS & LOGS -->
+      <section id="tab-interlinks" class="tab-panel">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head">
+              <h3>Add / Update Service Interlink</h3>
+              <button id="btnSyncSheet" class="btn btn-secondary">Sync Google Sheet (04)</button>
+            </div>
+            <form id="interlinkForm" class="form-grid">
+              <label>Category *
+                <input name="category" value="seo" required />
+              </label>
+              <label>Priority
+                <input name="priority" type="number" value="1" min="1" max="100" />
+              </label>
+              <label class="full">Service / Topic Name *
+                <input name="service_name" required placeholder="e.g. Technical SEO Audit" />
+              </label>
+              <label class="full">Target URL *
+                <input name="target_url" required placeholder="https://www.yourclientdomain.com/services/technical-seo" />
+              </label>
+              <label class="full">Target Keywords (comma-separated)
+                <input name="target_keywords" placeholder="technical seo, site audit, crawlability, schema" />
+              </label>
+              <div class="full">
+                <button type="submit" class="btn btn-primary">Save Interlink</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Active Service Interlinks</h3>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Category</th>
+                    <th>Service &amp; URL</th>
+                    <th>Keywords</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="interlinksTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head"><h3>Recent Upload Batches</h3></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>File</th><th>Total</th><th>Queued</th><th>Dup</th><th>Invalid</th><th>Date</th></tr></thead>
+                <tbody id="batchesTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>Recent Error Logs</h3></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Node</th><th>Provider</th><th>Message</th><th>Time</th></tr></thead>
+                <tbody id="errorsTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ARTICLE PREVIEW MODAL -->
+  <div id="articleModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="modalCloseBg"></div>
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <div>
+          <strong id="modalTitle">Article Preview</strong>
+          <div id="modalMeta" class="muted small"></div>
+        </div>
+        <button id="btnCloseModal" class="btn btn-secondary">Close</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

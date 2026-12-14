@@ -1,7 +1,8 @@
-# Never commit live secrets, backups, or local OS clutter
+# Never commit live secrets, backups, dependencies, or local OS clutter
 .env
 .env.*
 !.env.example
+node_modules/
 backups/
 *.sql.gz
 *.dump

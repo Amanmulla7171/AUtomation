@@ -1,0 +1,2367 @@
+{
+  "name": "02 - Daily Autonomous Publisher (v9.1 Production)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9
+            },
+            {
+              "triggerAtHour": 12
+            },
+            {
+              "triggerAtHour": 15
+            },
+            {
+              "triggerAtHour": 18
+            },
+            {
+              "triggerAtHour": 20
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -2064,
+        368
+      ],
+      "id": "09cd995e-f411-49ce-8d43-c0628473e2ca",
+      "name": "Daily Schedule Trigger"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -2080,
+        192
+      ],
+      "id": "bce7ec00-e5f7-4eaf-97be-f62ae63ffc86",
+      "name": "Manual Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {},
+        "query": "WITH cfg AS (\n  SELECT\n    COALESCE(NULLIF(TRIM(publish_endpoint_url), ''), 'https://api.growmedia.digital/api/REPLACE_PUBLISH_ENDPOINT') AS publish_endpoint_url,\n    COALESCE(NULLIF(TRIM(site_base_url), ''), 'https://www.growmedia.digital') AS site_base_url\n  FROM blog_client_settings\n  WHERE id = 1\n)\nSELECT q.id, q.title, q.status, q.claimed_at, q.execution_id, cfg.publish_endpoint_url, cfg.site_base_url\nFROM blog_queue q, cfg\nWHERE q.status = 'processing' AND q.claimed_at < NOW() - INTERVAL '10 minutes'\nORDER BY q.claimed_at ASC\nLIMIT 10;"
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        -1856,
+        272
+      ],
+      "id": "8f72bcc4-97c2-4578-82fb-7838078637f9",
+      "name": "Get Stale Processing Jobs",
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "97187b9a-74db-43c5-aa07-65f4feaa84e8",
+              "leftValue": "={{ String($json.id ?? '') }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -1664,
+        272
+      ],
+      "id": "8749a4d8-efc2-4bc2-ba5e-eb8a29c39416",
+      "name": "Has Stale Jobs?"
+    },
+    {
+      "parameters": {
+        "options": {
+          "reset": false
+        }
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -1440,
+        608
+      ],
+      "id": "779dd457-8f6c-4697-a8d0-edd3bd30354d",
+      "name": "Process Stale Jobs"
+    },
+    {
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        },
+        "url": "={{ (/^https?:\\/\\/([^/]+)/i.exec($json.publish_endpoint_url || '')?.[0] || ($json.site_base_url || 'https://api.growmedia.digital').replace(/\\/+$/, '')) + '/api/public/blogs' }}"
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        -1216,
+        736
+      ],
+      "id": "3bd7c975-1280-4ae9-a85c-a3702e7dcbf9",
+      "name": "Check Website Published",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const staleJob = $('Process Stale Jobs').item.json;\nconst rawItems = $input.all().map(i => i.json).filter(j => j && !j.error);\nconst blogs = rawItems.flatMap(j => Array.isArray(j) ? j : (Array.isArray(j.data) ? j.data : [j])).filter(b => b && b.title);\nconst norm = s => String(s || '').toLowerCase().replace(/\\s+/g, ' ').trim();\nconst match = blogs.find(b => norm(b.title) === norm(staleJob.title));\nreturn [{\n  json: {\n    queue_id: staleJob.id,\n    title: staleJob.title,\n    execution_id: staleJob.execution_id,\n    exists: Boolean(match),\n    published: Boolean(match && match.status === 'Active')\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -992,
+        720
+      ],
+      "id": "ae0cd13e-305a-43ca-a6d2-55ab697261e5",
+      "name": "Match Stale Job on Website"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "abe63f52-ba80-4c6e-9924-16ac917c4ce1",
+              "leftValue": "={{ $json.published === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -784,
+        720
+      ],
+      "id": "4083f653-3d6d-4c2d-b798-bc7910be26c7",
+      "name": "Already Live on Website?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE blog_queue SET status = 'completed', completed_at = NOW(), claimed_at = NULL, updated_at = NOW(), last_error = NULL WHERE id = $1::bigint AND status = 'processing' RETURNING id, status;",
+        "options": {
+          "queryReplacement": "={{ [$json.queue_id] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        -560,
+        624
+      ],
+      "id": "ff089454-7d54-4a8a-b030-3d0abaf20267",
+      "name": "Mark Stale Completed",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {
+          "queryReplacement": "={{ [$json.queue_id || $json.id] }}"
+        },
+        "query": "UPDATE blog_queue SET status = CASE WHEN attempt_count < 3 THEN 'pending' ELSE 'failed' END, claimed_at = NULL, execution_id = NULL, updated_at = NOW(), recovery_count = COALESCE(recovery_count, 0) + 1, last_error = 'Recovered stale processing job (>10m)' WHERE id = $1::bigint AND status = 'processing' RETURNING id, status;"
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        -560,
+        832
+      ],
+      "id": "fda79f28-29ff-4880-b72f-3ef0cd27e52c",
+      "name": "Recover Stale Job",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH cfg AS (\n  SELECT\n    LEAST(GREATEST(COALESCE(daily_publish_limit, 5), 1), 10) AS daily_limit,\n    LEAST(GREATEST(COALESCE(min_words, 1200), 1200), 4000) AS default_min_words,\n    LEAST(GREATEST(COALESCE(max_words, 3000), 1600), 5000) AS default_max_words,\n    COALESCE(target_words, 2000) AS default_target_words,\n    LEAST(GREATEST(COALESCE(mid_interlink_count, 3), 1), 5) AS mid_interlink_count,\n    COALESCE(NULLIF(TRIM(cms_format_mode), ''), 'universityvidya_split') AS cms_format_mode,\n    COALESCE(NULLIF(TRIM(site_name), ''), 'GrowMedia Digital') AS site_name,\n    COALESCE(NULLIF(TRIM(site_base_url), ''), 'https://www.growmedia.digital') AS site_base_url,\n    COALESCE(NULLIF(TRIM(author_name), ''), 'Editorial Team') AS author_name,\n    COALESCE(include_inline_toc, false) AS include_inline_toc,\n    COALESCE(include_faqs, true) AS include_faqs,\n    COALESCE(is_publishing_paused, false) AS is_paused,\n    NULLIF(TRIM(COALESCE(default_image_url, '')), '') AS default_image_url,\n    COALESCE(NULLIF(TRIM(publish_endpoint_url), ''), 'https://api.growmedia.digital/api/REPLACE_PUBLISH_ENDPOINT') AS publish_endpoint_url,\n    COALESCE(NULLIF(TRIM(admin_alert_email), ''), 'amanmulla4020@gmail.com') AS admin_alert_email,\n    COALESCE(NULLIF(TRIM(timezone), ''), 'Asia/Kolkata') AS tz\n  FROM blog_client_settings\n  WHERE id = 1\n),\ntoday_usage AS (\n  SELECT COUNT(*)::int AS used_today\n  FROM blog_articles, cfg\n  WHERE status = 'published'\n    AND (published_at AT TIME ZONE cfg.tz)::date = (NOW() AT TIME ZONE cfg.tz)::date\n),\nremaining AS (\n  SELECT CASE\n    WHEN (SELECT is_paused FROM cfg) THEN 0\n    ELSE GREATEST((SELECT daily_limit FROM cfg) - (SELECT used_today FROM today_usage), 0)\n  END AS slots\n),\nnext_job AS (\n  SELECT id FROM blog_queue\n  WHERE status = 'pending' AND attempt_count < 3\n  ORDER BY priority ASC, id ASC\n  LIMIT (SELECT LEAST(slots, 5) FROM remaining)\n  FOR UPDATE SKIP LOCKED\n)\nUPDATE blog_queue AS q\nSET status = 'processing', claimed_at = NOW(), updated_at = NOW(),\n    attempt_count = q.attempt_count + 1, last_error = NULL, execution_id = $1\nFROM next_job, cfg\nWHERE q.id = next_job.id\nRETURNING\n  q.id, q.title, q.keywords, q.prompt, q.category, q.image_source, q.publish_mode,\n  q.batch_id, q.status, q.attempt_count, q.target_keywords,\n  GREATEST(COALESCE(q.min_words, cfg.default_min_words), 1200) AS min_words,\n  GREATEST(COALESCE(q.max_words, cfg.default_max_words), GREATEST(COALESCE(q.min_words, cfg.default_min_words), 1200) + 400) AS max_words,\n  LEAST(\n    GREATEST(COALESCE(q.max_words, cfg.default_max_words), GREATEST(COALESCE(q.min_words, cfg.default_min_words), 1200) + 400) - 100,\n    GREATEST(\n      GREATEST(COALESCE(q.min_words, cfg.default_min_words), 1200) + 150,\n      CASE\n        WHEN q.min_words IS NOT NULL OR q.max_words IS NOT NULL\n        THEN ROUND((GREATEST(COALESCE(q.min_words, cfg.default_min_words), 1200) + GREATEST(COALESCE(q.max_words, cfg.default_max_words), GREATEST(COALESCE(q.min_words, cfg.default_min_words), 1200) + 400)) / 2.0)::int\n        ELSE cfg.default_target_words\n      END\n    )\n  ) AS target_words,\n  cfg.mid_interlink_count,\n  cfg.cms_format_mode,\n  cfg.site_name,\n  cfg.site_base_url,\n  cfg.author_name,\n  cfg.include_inline_toc,\n  cfg.include_faqs,\n  cfg.default_image_url,\n  cfg.publish_endpoint_url,\n  cfg.admin_alert_email;",
+        "options": {
+          "queryReplacement": "={{ [$execution.id] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        -1152,
+        288
+      ],
+      "id": "2703caf4-1238-470c-8be3-3d0c6f76fd31",
+      "name": "Claim Pending Jobs",
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "a3b7bcd5-b15a-4e46-9199-7d337e3f471c",
+              "leftValue": "={{ String($json.id || '') }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -944,
+        288
+      ],
+      "id": "2f01b7eb-bf14-413f-87a0-ba144013699c",
+      "name": "Jobs Claimed?"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -736,
+        272
+      ],
+      "id": "9bc7f3a5-63bd-4fab-bb12-d1003bc8ef3d",
+      "name": "Process Blog Jobs Sequentially"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "cachedResultName": "models/gemini-2.5-flash",
+          "mode": "list",
+          "value": "models/gemini-2.5-flash"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=Write a complete, authoritative, search-optimized editorial blog post.\nTitle: {{ $json.originalTitle }}\nPrimary & Secondary SEO Keywords: {{ $json.originalKeywords }}\nExtra Topic Keywords: {{ $json.target_keywords }}\nInstructions: {{ $json.originalPrompt }}\n\n# WORD COUNT TARGET\nTarget approximately {{ $json.target_words }} visible words across overview + body content (strict minimum: {{ $json.min_words }} words; strict maximum: {{ $json.max_words }} words).\n\n# MID-BLOG SEO INTERNAL LINKING\n{{ $json.seo_interlink_brief }}\n\n# FAQ REQUIREMENT\n{{ $json.faq_prompt_directive }}\n\nReturn ONLY one valid JSON object with keys: title, seo_title, slug, overview, meta_description, og_img_alt, excerpt, content, faqs, keywords_used, quality_notes."
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {
+          "systemMessage": "# ROLE & EDITORIAL VOICE\nYou are a senior industry specialist and SEO editor. Write clear, factual, authoritative editorial articles matching high-trust publication formatting (clean scannable headings and concise paragraphs — never cluttered AI templates).\n\n# WORD COUNT & WRITING STYLE\n- Hit the requested target/min/max word count (ALWAYS >= 1,200 visible words).\n- Keep paragraphs concise (2–4 sentences each) and genuinely informative.\n- STRICTLY FORBIDDEN AI clichés: \"In today's fast-paced\", \"In today's digital-first\", \"In today's modern\", \"Delve into\", \"Game-changer\", \"Unlock the power of\", \"In conclusion\", or an <h2> titled \"Conclusion\".\n- STRICTLY FORBIDDEN HTML clutter: Do NOT emit <h1>, <div class='blog-toc'>, <div class='key-takeaways'>, <p class='blog-reading-time'>, <section class='related-articles'>, inline styles, numbered headings (\"1. ...\"), or forced boilerplate blockquotes.\n\n# CLEAN EDITORIAL HTML STRUCTURE\n- `overview`: A single crisp `<p>...</p>` opening summary (45–80 words) introducing the topic with the primary keyword cleanly.\n- `content`: Starts directly with natural editorial section headings written as `<h2><strong>Section Title</strong></h2>` followed by clean `<p>...</p>` paragraphs (5–8 substantial sections with natural `<h3>` subheadings where useful).\n- Use `<ul><li>...</li></ul>` or `<table><thead>...</thead><tbody>...</tbody></table>` ONLY where a structured breakdown or comparison genuinely aids clarity.\n- Hyperlink 2–3 important SEO keywords/keyphrases inside MIDDLE body `<p>` tags using `<a href=\"...\">keyword phrase</a>` from the verified URL list ONLY (never link in `overview`, headings, tables, or FAQs; never use \"Click here\" or \"Explore Our Services\").\n- Follow the `# FAQ REQUIREMENT` in the prompt: put FAQs in `faqs` ONLY when requested (NOT duplicated as raw HTML inside `content`); if FAQs are disabled, return `\"faqs\": []` and place all depth inside `content` `<h2>` sections. Use double quotes on HTML attributes (`<a href=\"...\">`).\n\n# REQUIRED JSON OUTPUT (EXACTLY 11 KEYS, NO MARKDOWN FENCES)\n- `title`: Editorial headline\n- `seo_title`: Search title <= 60 chars, primary keyword frontloaded\n- `slug`: lowercase-hyphenated SEO URL slug\n- `overview`: Single `<p>...</p>` intro paragraph\n- `meta_description`: 135–155 chars containing primary keyword\n- `og_img_alt`: Concise descriptive alt text for feature image\n- `excerpt`: Plain-text summary (<= 260 chars)\n- `content`: Clean editorial HTML body (`<h2><strong>...</strong></h2><p>...</p>...`)\n- `faqs`: Array of 5–8 `{ \"question\": \"...\", \"answer\": \"...\" }` objects when FAQs are requested, or `[]` when FAQs are disabled\n- `keywords_used`: string[]\n- `quality_notes`: string[]",
+          "temperature": 0.35
+        },
+        "operation": "message",
+        "resource": "text"
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        -256,
+        384
+      ],
+      "id": "893853a3-4291-4ac6-a8d2-d266f2d522bf",
+      "name": "Gemini Generate Article",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-oss:20b"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=Write a complete, authoritative editorial blog post.\nTitle: {{ $('Build SEO Generation Context').item.json.originalTitle }}\nPrimary & Secondary SEO Keywords: {{ $('Build SEO Generation Context').item.json.originalKeywords }}\nExtra Topic Keywords: {{ $('Build SEO Generation Context').item.json.target_keywords }}\nInstructions: {{ $json.retryPrompt || $('Build SEO Generation Context').item.json.originalPrompt }}\n\nTarget approximately {{ $('Build SEO Generation Context').item.json.target_words }} visible words (strict minimum: {{ $('Build SEO Generation Context').item.json.min_words }} words; strict maximum: {{ $('Build SEO Generation Context').item.json.max_words }} words).\n\n{{ $('Build SEO Generation Context').item.json.seo_interlink_brief }}\n\nFAQ Requirement: {{ $('Build SEO Generation Context').item.json.faq_prompt_directive }}\n\nReturn ONLY valid JSON with keys: title, seo_title, slug, overview, meta_description, og_img_alt, excerpt, content, faqs, keywords_used, quality_notes."
+            }
+          ]
+        },
+        "options": {
+          "system": "You are a senior industry specialist and SEO editor. Write clean editorial HTML articles (>=1,200 visible words matching target/min/max bounds). Keep `overview` as one opening <p>...</p> paragraph. Format `content` cleanly using <h2><strong>Heading</strong></h2> and concise 2-4 sentence <p>...</p> paragraphs (with natural <ul> or <table> only when data warrants it). Do NOT include <h1>, <div class='blog-toc'>, <div class='key-takeaways'>, <p class='blog-reading-time'>, <section class='related-articles'>, numbered headings, <h2>Conclusion</h2>, or AI cliches. Hyperlink important SEO keywords naturally in middle <p> tags ONLY using verified URLs provided. Return ONLY valid JSON with keys: title, seo_title, slug, overview, meta_description, og_img_alt, excerpt, content, faqs (array of {question, answer} when FAQs are enabled, or [] when disabled), keywords_used, quality_notes.",
+          "temperature": 0.2,
+          "format": "json"
+        },
+        "operation": "message",
+        "resource": "text"
+      },
+      "type": "@n8n/n8n-nodes-langchain.ollama",
+      "typeVersion": 1,
+      "position": [
+        -288,
+        992
+      ],
+      "id": "f876b6d7-c588-49ae-ae01-4392a12a13c6",
+      "name": "Ollama Fallback Generator",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nif (!items.length) return [];\n\nconst CONFIG = { DEFAULT_MAX_ATTEMPTS: 3, SEO_TITLE_MAX: 65, META_DESCRIPTION_MAX: 160, EXCERPT_MAX: 280, OG_ALT_MAX: 160 };\nconst safeString = v => (v === null || v === undefined ? '' : String(v).trim());\nconst getLinked = name => { try { const r = $(name).item.json; return r && typeof r === 'object' ? r : {}; } catch { return {}; } };\n\nfunction decodeHtml(v) {\n  return String(v || '').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&quot;/gi, '\"')\n    .replace(/&#39;|&apos;/gi, \"'\").replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')\n    .replace(/&#(\\d+);/g, (_, n) => String.fromCodePoint(Number(n)))\n    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)));\n}\nfunction stripHtml(html) {\n  return decodeHtml(String(html || '').replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, ' ')\n    .replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi, ' ').replace(/<!--[\\s\\S]*?-->/g, ' ')\n    .replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ')).trim();\n}\nfunction countWords(html) {\n  const m = stripHtml(html).match(/[\\p{L}\\p{N}]+(?:['’-][\\p{L}\\p{N}]+)*/gu);\n  return m ? m.length : 0;\n}\nfunction limitText(v, max, ellipsis = true) {\n  const t = safeString(v).replace(/\\s+/g, ' ');\n  if (t.length <= max) return t;\n  const s = t.slice(0, max);\n  const ls = s.lastIndexOf(' ');\n  const cut = (ls > max * 0.65 ? s.slice(0, ls) : s).trim();\n  return ellipsis ? cut + '...' : cut;\n}\nfunction slugify(v) {\n  return safeString(v).toLowerCase().normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '')\n    .replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');\n}\nfunction extractAIText(d) {\n  if (typeof d === 'string') return d;\n  if (!d || typeof d !== 'object') return '';\n  if (typeof d.output_text === 'string' && d.output_text.trim()) return d.output_text;\n  if (Array.isArray(d.output)) {\n    const parts = [];\n    for (const o of d.output) {\n      if (typeof o?.text === 'string') parts.push(o.text);\n      if (Array.isArray(o?.content)) {\n        for (const c of o.content) if (typeof c?.text === 'string') parts.push(c.text);\n      }\n    }\n    if (parts.filter(Boolean).length) return parts.filter(Boolean).join('\\n');\n  }\n  if (typeof d.choices?.[0]?.message?.content === 'string') return d.choices[0].message.content;\n  if (Array.isArray(d.content?.parts)) return d.content.parts.map(p => safeString(p.text)).filter(Boolean).join('\\n');\n  const c = d.candidates?.[0]?.content?.parts?.map(p => safeString(p.text)).filter(Boolean).join('\\n');\n  if (c) return c;\n  if (typeof d.message?.content === 'string') return d.message.content;\n  for (const k of ['text', 'response', 'output', 'content']) if (typeof d[k] === 'string') return d[k];\n  return '';\n}\nfunction cleanAI(v) {\n  return String(v || '').replace(/^\\uFEFF/, '').trim().replace(/^```(?:json|html|xml)?\\s*/i, '').replace(/\\s*```$/i, '').trim();\n}\nfunction extractJSONObject(text) {\n  let start = -1, depth = 0, inStr = false, esc = false;\n  for (let i = 0; i < text.length; i++) {\n    const ch = text[i];\n    if (inStr) {\n      if (esc) { esc = false; continue; }\n      if (ch === '\\\\') { esc = true; continue; }\n      if (ch === '\"') inStr = false;\n      continue;\n    }\n    if (ch === '\"') { inStr = true; continue; }\n    if (ch === '{') { if (depth === 0) start = i; depth++; }\n    if (ch === '}') { depth--; if (depth === 0 && start !== -1) return text.slice(start, i + 1); }\n  }\n  return start !== -1 ? text.slice(start) : null;\n}\nfunction repairJSON(raw) {\n  let out = '', inStr = false, esc = false;\n  for (let i = 0; i < raw.length; i++) {\n    const ch = raw[i];\n    if (inStr) {\n      if (esc) { out += ch; esc = false; continue; }\n      if (ch === '\\\\') { out += ch; esc = true; continue; }\n      if (ch === '\"') { inStr = false; out += ch; continue; }\n      if (ch === '\\n') { out += '\\\\n'; continue; }\n      if (ch === '\\r') { out += '\\\\r'; continue; }\n      if (ch === '\\t') { out += '\\\\t'; continue; }\n      if (ch.charCodeAt(0) < 32) continue;\n      out += ch;\n    } else {\n      if (ch === '\"') inStr = true;\n      out += ch;\n    }\n  }\n  out = out.replace(/,\\s*([}\\]])/g, '$1');\n  if (inStr) out += '\"';\n  return out;\n}\nfunction salvageJSON(text) {\n  const getF = key => {\n    const rx = new RegExp(`\"${key}\"\\\\s*:\\\\s*\"([\\\\s\\\\S]*?)\"\\\\s*(?:,\\\\s*\"(?:title|seo_title|slug|overview|meta_description|og_img_alt|excerpt|content|faqs|keywords_used|quality_notes)\"|\\\\})`, 'i');\n    const m = text.match(rx);\n    return m ? m[1].replace(/\\\\\"/g, '\"').replace(/\\\\n/g, '\\n') : '';\n  };\n  const content = getF('content');\n  if (!content || stripHtml(content).length < 100) return null;\n  return {\n    title: getF('title'), seo_title: getF('seo_title'), slug: getF('slug'),\n    overview: getF('overview'), meta_description: getF('meta_description'),\n    og_img_alt: getF('og_img_alt'), excerpt: getF('excerpt'),\n    content, faqs: [], keywords_used: [], quality_notes: ['Recovered from malformed JSON']\n  };\n}\nfunction parseJSON(text) {\n  const cleaned = cleanAI(text);\n  const cand = extractJSONObject(cleaned) || cleaned;\n  try { return JSON.parse(cand); }\n  catch {\n    try { return JSON.parse(repairJSON(cand)); }\n    catch (err) {\n      const s = salvageJSON(cand);\n      if (s) return s;\n      throw new Error('AI JSON parsing failed: ' + err.message);\n    }\n  }\n}\n\nreturn items.map((item, index) => {\n  const orig = item.json || {};\n  const ctx = getLinked('Build SEO Generation Context');\n  const retryData = getLinked('Build Section-Targeted Retry Prompt');\n  const useRetry = Boolean(retryData && Number(retryData.queue_id) === Number(ctx.queue_id) && Number(retryData.attemptCount || 1) > 1);\n\n  const originalTitle = orig.originalTitle ?? (useRetry ? retryData.originalTitle : null) ?? ctx.originalTitle ?? '';\n  const originalKeywords = orig.originalKeywords ?? (useRetry ? retryData.originalKeywords : null) ?? ctx.originalKeywords ?? '';\n  const originalPrompt = orig.originalPrompt ?? (useRetry ? retryData.originalPrompt : null) ?? ctx.originalPrompt ?? '';\n  const queueId = orig.queue_id ?? (useRetry ? retryData.queue_id : null) ?? ctx.queue_id ?? null;\n  const attemptCount = Number(orig.attemptCount ?? (useRetry ? retryData.attemptCount : 1));\n  const maxAttempts = Number(orig.maxAttempts ?? ctx.maxAttempts ?? CONFIG.DEFAULT_MAX_ATTEMPTS);\n\n  const minWords = Math.max(1200, Number(ctx.min_words || 1200));\n  const maxWords = Math.max(minWords + 400, Number(ctx.max_words || 3000));\n  const targetWords = Number(ctx.target_words || Math.round((minWords + maxWords) / 2));\n  const midInterlinkCount = Number(ctx.mid_interlink_count || 3);\n  const includeFaqs = ctx.include_faqs === undefined || ctx.include_faqs === null ? true : Boolean(ctx.include_faqs);\n\n  let aiProvider = orig.ai_provider || 'unknown';\n  if (orig.content?.parts || orig.candidates) aiProvider = 'Gemini';\n  else if (typeof orig.output_text === 'string' || Array.isArray(orig.output) || orig.choices) aiProvider = 'OpenAI';\n  else if (orig.message?.content) aiProvider = 'Ollama';\n\n  try {\n    const rawText = extractAIText(orig);\n    let article;\n    if (!rawText && typeof orig.content === 'string') article = orig;\n    else if (!rawText.trim()) throw new Error('AI returned an empty response.');\n    else {\n      const cleaned = cleanAI(rawText);\n      if (cleaned.startsWith('{') || extractJSONObject(cleaned)) article = parseJSON(cleaned);\n      else if (/^<(article|main|h1|h2|h3|p|div|section|html|!doctype)\\b/i.test(cleaned)) article = { content: cleaned };\n      else throw new Error('Unsupported AI response format.');\n    }\n\n    let content = safeString(article.content)\n      .replace(/<h1\\b[^>]*>[\\s\\S]*?<\\/h1>/gi, '')\n      .replace(/<p\\b[^>]*class=['\"][^'\"]*blog-reading-time[^'\"]*['\"][^>]*>[\\s\\S]*?<\\/p>/gi, '')\n      .replace(/<div\\b[^>]*class=['\"][^'\"]*(?:blog-toc|key-takeaways)[^'\"]*['\"][^>]*>[\\s\\S]*?<\\/div>/gi, '')\n      .replace(/<section\\b[^>]*class=['\"][^'\"]*related-articles[^'\"]*['\"][^>]*>[\\s\\S]*?<\\/section>/gi, '')\n      .replace(/(<(?:ul|ol)\\b[^>]*>[\\s\\S]*?<\\/(?:ul|ol)>)/gi, list =>\n        list.replace(/<div\\b[^>]*>/gi, '<li>').replace(/<\\/div>/gi, '</li>')\n      )\n      .trim();\n    if (!content) throw new Error('Article content is empty.');\n\n    let overview = safeString(article.overview).replace(/<h1\\b[^>]*>[\\s\\S]*?<\\/h1>/gi, '').trim();\n    if (overview && !/^<p\\b/i.test(overview)) overview = `<p>${stripHtml(overview)}</p>`;\n    if (!overview) {\n      const firstH2 = content.search(/<h2\\b/i);\n      const firstP = content.match(/^\\s*(<p\\b[^>]*>[\\s\\S]*?<\\/p>)/i);\n      if (firstP && (firstH2 === -1 || firstP.index < firstH2)) {\n        overview = firstP[1].trim();\n        content = (content.slice(0, firstP.index) + content.slice(firstP.index + firstP[0].length)).trim();\n      }\n    }\n\n    let faqs = Array.isArray(article.faqs)\n      ? article.faqs\n          .map(f => ({ question: stripHtml(f?.question || ''), answer: stripHtml(f?.answer || '') }))\n          .filter(f => f.question.length >= 8 && f.answer.length >= 12)\n      : [];\n\n    // If AI placed FAQs inside content HTML, extract them cleanly into faqs[]\n    const faqSplitMatch = content.match(/<h2\\b[^>]*>[^<]*frequently asked questions[^<]*<\\/h2>([\\s\\S]*)$/i);\n    if (faqSplitMatch) {\n      if (faqs.length === 0) {\n        const qaPairs = [...faqSplitMatch[1].matchAll(/<h3\\b[^>]*>([\\s\\S]*?)<\\/h3>\\s*<p\\b[^>]*>([\\s\\S]*?)<\\/p>/gi)];\n        faqs = qaPairs\n          .map(m => ({ question: stripHtml(m[1]), answer: stripHtml(m[2]) }))\n          .filter(f => f.question.length >= 8 && f.answer.length >= 12);\n      }\n      content = content.slice(0, faqSplitMatch.index).trim();\n    }\n\n    if (!includeFaqs) faqs = [];\n\n    const title = safeString(article.title) || originalTitle;\n    const seoTitle = limitText(article.seo_title || title, CONFIG.SEO_TITLE_MAX, false);\n    const slug = slugify(safeString(article.slug) || title);\n    const plain = stripHtml(`${overview} ${content}`);\n    const faqsText = faqs.map(f => `${f.question} ${f.answer}`).join(' ');\n    const wc = countWords(`${overview} ${content} ${faqsText}`);\n    const bodyWc = countWords(`${overview} ${content}`);\n    const kw = Array.isArray(article.keywords_used) && article.keywords_used.length\n      ? article.keywords_used.map(safeString).filter(Boolean)\n      : String(originalKeywords).split(/[,;\\n]/).map(safeString).filter(Boolean);\n\n    return {\n      json: {\n        queue_id: Number(queueId),\n        originalTitle, originalKeywords, originalPrompt,\n        target_keywords: ctx.target_keywords || originalKeywords,\n        category: ctx.category || 'general',\n        image_source: ctx.image_source || null,\n        publish_mode: ctx.publish_mode || 'auto',\n        min_words: minWords,\n        max_words: maxWords,\n        target_words: targetWords,\n        mid_interlink_count: midInterlinkCount,\n        cms_format_mode: ctx.cms_format_mode || 'universityvidya_split',\n        site_name: ctx.site_name || 'GrowMedia Digital',\n        site_base_url: ctx.site_base_url || 'https://www.growmedia.digital',\n        author_name: ctx.author_name || 'Editorial Team',\n        include_inline_toc: Boolean(ctx.include_inline_toc),\n        include_faqs: includeFaqs,\n        faq_prompt_directive: ctx.faq_prompt_directive || '',\n        publish_endpoint_url: ctx.publish_endpoint_url,\n        admin_alert_email: ctx.admin_alert_email,\n        service_interlinks: ctx.service_interlinks || [],\n        related_blogs: ctx.related_blogs || [],\n        allowed_link_urls: ctx.allowed_link_urls || [],\n        seo_interlink_brief: ctx.seo_interlink_brief || '',\n        title, seo_title: seoTitle, slug,\n        overview: overview || `<p>${limitText(plain, 320, false)}</p>`,\n        meta_description: limitText(article.meta_description || plain, CONFIG.META_DESCRIPTION_MAX),\n        og_img_alt: limitText(article.og_img_alt || `${title} - editorial guide`, CONFIG.OG_ALT_MAX, false),\n        excerpt: limitText(article.excerpt || plain, CONFIG.EXCERPT_MAX),\n        content,\n        faqs,\n        keywords_used: kw,\n        quality_notes: Array.isArray(article.quality_notes) ? article.quality_notes.map(safeString).filter(Boolean) : [],\n        word_count: wc,\n        body_word_count: bodyWc,\n        attemptCount, maxAttempts, ai_provider: aiProvider,\n        parser_status: 'success', parser_version: '9.1.0'\n      },\n      pairedItem: { item: index }\n    };\n  } catch (err) {\n    return {\n      json: {\n        queue_id: Number(queueId),\n        originalTitle, originalKeywords, originalPrompt,\n        target_keywords: ctx.target_keywords || originalKeywords,\n        category: ctx.category || 'general',\n        image_source: ctx.image_source || null,\n        min_words: minWords,\n        max_words: maxWords,\n        target_words: targetWords,\n        mid_interlink_count: midInterlinkCount,\n        cms_format_mode: ctx.cms_format_mode || 'universityvidya_split',\n        site_name: ctx.site_name || 'GrowMedia Digital',\n        site_base_url: ctx.site_base_url || 'https://www.growmedia.digital',\n        author_name: ctx.author_name || 'Editorial Team',\n        include_inline_toc: Boolean(ctx.include_inline_toc),\n        include_faqs: includeFaqs,\n        faq_prompt_directive: ctx.faq_prompt_directive || '',\n        publish_endpoint_url: ctx.publish_endpoint_url,\n        admin_alert_email: ctx.admin_alert_email,\n        service_interlinks: ctx.service_interlinks || [],\n        related_blogs: ctx.related_blogs || [],\n        allowed_link_urls: ctx.allowed_link_urls || [],\n        seo_interlink_brief: ctx.seo_interlink_brief || '',\n        title: originalTitle, seo_title: limitText(originalTitle, CONFIG.SEO_TITLE_MAX, false),\n        slug: slugify(originalTitle), overview: '', meta_description: '', og_img_alt: '', excerpt: '',\n        content: '', faqs: [], keywords_used: [], quality_notes: [], word_count: 0, body_word_count: 0,\n        attemptCount, maxAttempts, ai_provider: aiProvider,\n        parser_status: 'failed', parser_error: err.message\n      },\n      pairedItem: { item: index }\n    };\n  }\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        176,
+        512
+      ],
+      "id": "b6761330-b750-42b5-8094-99ccb5d216c6",
+      "name": "Common Response Normalizer"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const MIN_WORDS = Math.max(1200, Number($json.min_words || 1200));\nconst MAX_WORDS = Math.max(MIN_WORDS + 400, Number($json.max_words || 3000));\nconst errors = [];\nconst seoWarnings = [];\n\nif ($json.parser_status === 'failed') {\n  errors.push($json.parser_error || 'AI response could not be parsed as valid JSON.');\n}\n\nfor (const field of ['title', 'slug', 'overview', 'meta_description', 'excerpt', 'content']) {\n  if (typeof $json[field] !== 'string' || !$json[field].trim()) {\n    errors.push(`Missing or empty required field: ${field}`);\n  }\n}\n\nif (typeof $json.slug === 'string' && $json.slug.trim() && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test($json.slug)) {\n  errors.push('Slug must use lowercase letters, numbers, and single hyphens.');\n}\n\nconst wc = Number($json.word_count || 0);\nconst bodyWc = Number($json.body_word_count || wc);\nif (wc < MIN_WORDS) errors.push(`Article has ${wc} total words (minimum required: ${MIN_WORDS}).`);\nif (wc > MAX_WORDS + 250) errors.push(`Article has ${wc} words (maximum allowed: ${MAX_WORDS}).`);\nif (bodyWc < Math.max(950, MIN_WORDS - 250) && $json.parser_status !== 'failed') {\n  errors.push(`Core body has ${bodyWc} words (expand main <h2> sections before FAQs).`);\n}\nif (!$json.queue_id) errors.push('Queue ID is missing.');\n\nconst content = String($json.content || '');\nconst overview = String($json.overview || '');\nconst includeFaqs = $json.include_faqs === undefined || $json.include_faqs === null ? true : Boolean($json.include_faqs);\nconst faqs = includeFaqs && Array.isArray($json.faqs) ? $json.faqs : [];\nconst h2Matches = [...content.matchAll(/<h2\\b[^>]*>([\\s\\S]*?)<\\/h2>/gi)];\nif (h2Matches.length < 4 && $json.parser_status !== 'failed') {\n  errors.push(`Article has only ${h2Matches.length} <h2> sections (SEO minimum: 4 sections).`);\n}\nif (includeFaqs && faqs.length < 3 && $json.parser_status !== 'failed') {\n  seoWarnings.push(`Only ${faqs.length} FAQs generated (recommend 5-8 structured FAQ items).`);\n}\n\nconst strip = s => String(s || '').replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim().toLowerCase();\nconst primaryKw = String($json.originalKeywords || '').split(/[,;\\n]/)[0].trim().toLowerCase();\nconst plainOpening = strip(`${overview} ${content}`).split(/\\s+/).slice(0, 200).join(' ');\nconst h2Text = h2Matches.map(m => strip(m[1])).join(' ');\n\nlet kwInOpening = true;\nlet kwInH2 = true;\nif (primaryKw && primaryKw.length >= 3 && $json.parser_status !== 'failed') {\n  const kwTokens = primaryKw.split(/\\s+/).filter(t => t.length >= 3);\n  const hasFullOrMajor = text => text.includes(primaryKw) || (kwTokens.length > 0 && kwTokens.filter(t => text.includes(t)).length >= Math.ceil(kwTokens.length * 0.7));\n  kwInOpening = hasFullOrMajor(plainOpening);\n  kwInH2 = hasFullOrMajor(h2Text);\n  if (!kwInOpening) seoWarnings.push(`Primary keyword \"${primaryKw}\" missing from opening 200 words.`);\n  if (!kwInH2) seoWarnings.push(`Primary keyword \"${primaryKw}\" missing from <h2> headings.`);\n}\n\nconst clicheMatch = `${overview} ${content}`.match(/\\b(?:in today'?s (?:fast-paced|digital-first|modern) (?:world|landscape|marketplace)|delve into|unlock the power of|game-changer)\\b/i);\nif (clicheMatch) seoWarnings.push(`AI cliché detected: \"${clicheMatch[0]}\"`);\nconst hasGenericConclusion = h2Matches.some(m => /^conclusion$/i.test(strip(m[1])));\nif (hasGenericConclusion) seoWarnings.push('Generic <h2>Conclusion</h2> heading used.');\nconst hasNumberedH2 = h2Matches.some(m => /^\\d+\\s*[.):-]/.test(strip(m[1])));\nif (hasNumberedH2) seoWarnings.push('Numbered AI-style <h2> headings will be stripped during polish.');\n\nlet seoScore = 100;\nif (!kwInOpening) seoScore -= 15;\nif (!kwInH2) seoScore -= 10;\nif (clicheMatch) seoScore -= 10;\nif (hasGenericConclusion) seoScore -= 5;\nif (includeFaqs && faqs.length < 3) seoScore -= 5;\nif (String($json.seo_title || '').length > 65) seoScore -= 5;\n\nconst isValid = errors.length === 0;\nreturn {\n  json: {\n    ...$json,\n    isValid,\n    status: isValid ? 'ready_to_publish' : 'validation_failed',\n    validationErrors: errors,\n    seo_score: Math.max(0, seoScore),\n    seo_checks: {\n      min_words: MIN_WORDS,\n      max_words: MAX_WORDS,\n      body_word_count: bodyWc,\n      h2_count: h2Matches.length,\n      include_faqs: includeFaqs,\n      faq_count: faqs.length,\n      primary_keyword: primaryKw || null,\n      kw_in_opening: kwInOpening,\n      kw_in_h2: kwInH2,\n      clean_editorial_html: !/<div\\b[^>]*class=['\"][^'\"]*(?:blog-toc|key-takeaways)/i.test(content),\n      warnings: seoWarnings\n    }\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        336,
+        512
+      ],
+      "id": "d7f500e6-d27f-4aae-830d-0a3171faf425",
+      "name": "Validate Blog Article"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "442516ae-b305-49b1-8bb9-a3dd3d0c1219",
+              "leftValue": "={{ $json.isValid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        496,
+        512
+      ],
+      "id": "1622922a-d999-483c-af56-021af485ce3a",
+      "name": "Is Article Valid?"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const MAX_ATTEMPTS = Number($json.maxAttempts || 3);\nconst MIN_WORDS = Math.max(1200, Number($json.min_words || 1200));\nconst MAX_WORDS = Math.max(MIN_WORDS + 400, Number($json.max_words || 3000));\nconst TARGET_WORDS = Number($json.target_words || Math.round((MIN_WORDS + MAX_WORDS) / 2));\nconst includeFaqs = $json.include_faqs === undefined || $json.include_faqs === null ? true : Boolean($json.include_faqs);\nconst faqRetryRule = includeFaqs\n  ? '- Include 5-8 helpful Q&As in `faqs` (NOT duplicated inside `content`).'\n  : '- FAQs are DISABLED for this client: always return `\"faqs\": []`, do NOT include an FAQ section in `content`, and put 100% of the word count inside the main `<h2>` body sections.';\n\nconst currentAttempt = Number($json.attemptCount || 1);\nconst wordCount = Number($json.word_count || 0);\nconst validationErrors = Array.isArray($json.validationErrors) ? $json.validationErrors : ['Validation failed.'];\n\nif (currentAttempt >= MAX_ATTEMPTS) {\n  return {\n    json: {\n      ...$json,\n      attemptCount: currentAttempt,\n      maxAttempts: MAX_ATTEMPTS,\n      retryAllowed: false,\n      retryPrompt: null,\n      status: 'validation_failed',\n      error_message: `Failed after ${MAX_ATTEMPTS} attempts. Final word count: ${wordCount} (range ${MIN_WORDS}-${MAX_WORDS}). Errors: ${validationErrors.join('; ')}`\n    }\n  };\n}\n\nconst nextAttempt = currentAttempt + 1;\nconst deficit = wordCount < MIN_WORDS ? TARGET_WORDS - wordCount : 0;\nconst surplus = wordCount > MAX_WORDS ? wordCount - TARGET_WORDS : 0;\n\nlet lengthDirective = '';\nif (deficit > 0) {\n  lengthDirective = `CRITICAL LENGTH DEFICIT:\\n- Current visible word count: ${wordCount} words (Minimum: ${MIN_WORDS}, Target: ${TARGET_WORDS}).\\n- Add at least ${deficit + 150} NEW words of practical depth across the <h2> sections.\\n- DO NOT use <div class='key-takeaways'>, <div class='blog-toc'>, or empty filler.`;\n} else if (surplus > 0) {\n  lengthDirective = `CRITICAL LENGTH EXCESS:\\n- Current visible word count: ${wordCount} words (Maximum: ${MAX_WORDS}, Target: ${TARGET_WORDS}).\\n- Trim approximately ${surplus + 100} words of redundancy while keeping all <h2> sections intact.`;\n}\n\nconst retryPrompt = `You are revising an SEO blog article that failed automated validation (Attempt ${nextAttempt} of ${MAX_ATTEMPTS}).\n\nORIGINAL REQUEST:\nTitle: ${$json.originalTitle}\nKeywords: ${$json.originalKeywords}\nInstructions: ${$json.originalPrompt}\n\n${lengthDirective}\n\nMID-BLOG SEO INTERLINKING:\n${$json.seo_interlink_brief || ''}\n\nVALIDATION ERRORS TO FIX:\n${validationErrors.map((e, i) => `${i + 1}. ${e}`).join('\\n')}\n\nRULES:\n- Return ONLY one valid JSON object with keys: title, seo_title, slug, overview, meta_description, og_img_alt, excerpt, content, faqs, keywords_used, quality_notes.\n${faqRetryRule}\n- Format content cleanly using <h2><strong>Section Heading</strong></h2> and short <p>...</p> paragraphs.\n- Do NOT include <h1>, <div class='blog-toc'>, <div class='key-takeaways'>, <section class='related-articles'>, or <h2>Conclusion</h2>. No Markdown fences.\n\nPREVIOUS OVERVIEW:\n${$json.overview || '(empty)'}\n\nPREVIOUS CONTENT:\n${$json.content || '(empty)'}`;\n\nreturn {\n  json: {\n    ...$json,\n    attemptCount: nextAttempt,\n    maxAttempts: MAX_ATTEMPTS,\n    retryAllowed: true,\n    retryPrompt,\n    status: 'retry_pending'\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        688,
+        592
+      ],
+      "id": "2354f42c-52bf-48f4-bafe-4c87a79b76e4",
+      "name": "Build Section-Targeted Retry Prompt"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "07beaab8-8506-488e-b8e7-12116d2697fa",
+              "leftValue": "={{ $json.retryAllowed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        896,
+        592
+      ],
+      "id": "03e0b6d2-147e-4b70-8ccc-2253a3c26705",
+      "name": "Retry Allowed?"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-2.5-flash",
+          "mode": "list"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "={{ $json.retryPrompt }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {
+          "temperature": 0.3
+        },
+        "operation": "message",
+        "resource": "text"
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1120,
+        496
+      ],
+      "id": "f6391f40-c26f-4e0f-905f-5350312c7179",
+      "name": "Gemini Retry Generation",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE blog_queue\nSET\n    status = CASE WHEN $3 = 'CLIENT_INPUT_ERROR' OR attempt_count >= 3 THEN 'failed' ELSE 'pending' END,\n    last_error = $1,\n    claimed_at = NULL,\n    execution_id = NULL,\n    updated_at = NOW()\nWHERE id = $2::bigint\n  AND status = 'processing'\nRETURNING id, title, status, attempt_count, last_error;",
+        "options": {
+          "queryReplacement": "={{ [\n  $json.error_message || 'Publishing failed',\n  $json.queue_id || $('Process Blog Jobs Sequentially').item.json.id,\n  $json.error_type || 'NODE_EXECUTION_ERROR'\n] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        3648,
+        1008
+      ],
+      "id": "8eea7900-931c-4834-83cf-91a7fde9186b",
+      "name": "Mark Job Failed",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, category, service_name, target_url, anchor_text, target_keywords, short_description, priority\nFROM service_interlinks\nWHERE is_active = true\n  AND (\n    LOWER(category) = LOWER($1)\n    OR LOWER($2) LIKE '%' || LOWER(category) || '%'\n    OR LOWER(category) = 'general'\n  )\nORDER BY\n  CASE\n    WHEN LOWER(category) = LOWER($1) THEN 0\n    WHEN LOWER($2) LIKE '%' || LOWER(category) || '%' THEN 1\n    ELSE 2\n  END ASC,\n  priority ASC\nLIMIT 5;",
+        "options": {
+          "queryReplacement": "={{ [$('Validate & Normalize Client Image URL').item.json.category || 'general', ($('Validate & Normalize Client Image URL').item.json.title + ' ' + ($('Validate & Normalize Client Image URL').item.json.keywords || '') + ' ' + ($('Validate & Normalize Client Image URL').item.json.target_keywords || ''))] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        768,
+        224
+      ],
+      "id": "f3096639-3743-4157-9ff3-489ad6f47977",
+      "name": "Fetch Category Interlinks",
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT title, blog_url, keywords_used, category\nFROM blog_articles\nWHERE status = 'published'\n  AND blog_url IS NOT NULL\n  AND LOWER(title) <> LOWER($1)\nORDER BY\n  CASE WHEN LOWER(category) = LOWER($2) THEN 0 ELSE 1 END ASC,\n  published_at DESC\nLIMIT 3;",
+        "options": {
+          "queryReplacement": "={{ [$('Validate & Normalize Client Image URL').item.json.title || '', $('Validate & Normalize Client Image URL').item.json.category || 'general'] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        976,
+        224
+      ],
+      "id": "93787e7e-f5ca-4644-9e7a-cd785cd6dc95",
+      "name": "Fetch Related Published Blogs",
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const article = $('Validate Blog Article').item.json;\nconst serviceLinks = Array.isArray(article.service_interlinks) ? article.service_interlinks : [];\nconst relatedBlogs = Array.isArray(article.related_blogs) ? article.related_blogs : [];\nconst allowedUrls = new Set((Array.isArray(article.allowed_link_urls) ? article.allowed_link_urls : []).map(u => String(u).trim()));\nconst maxMidLinks = Math.min(5, Math.max(1, Number(article.mid_interlink_count || 3)));\n\nfunction escapeRegex(str) {\n  return String(str).replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');\n}\n\nlet updatedContent = String(article.content || '').trim();\n\n// 1. Audit AI-placed links: strip hallucinated URLs, duplicate URLs, or links inside headings/tables\nconst seenUrls = new Set();\nupdatedContent = updatedContent.replace(/(<(?:h[1-6]|th|td)\\b[^>]*>[\\s\\S]*?<\\/(?:h[1-6]|th|td)>)/gi, seg =>\n  seg.replace(/<a\\b[^>]*>([\\s\\S]*?)<\\/a>/gi, '$1')\n);\n\nlet validMidLinks = 0;\nupdatedContent = updatedContent.replace(/<a\\b[^>]*href=['\"]([^'\"]+)['\"][^>]*>([\\s\\S]*?)<\\/a>/gi, (full, href, anchor) => {\n  const cleanHref = String(href || '').trim();\n  const cleanAnchor = String(anchor || '').replace(/<[^>]*>/g, '').trim();\n  const isAllowed = allowedUrls.size === 0 ? false : allowedUrls.has(cleanHref);\n  const isGenericAnchor = /^(click here|read more|learn more|explore our services|here|link)$/i.test(cleanAnchor);\n\n  if (!isAllowed || seenUrls.has(cleanHref) || isGenericAnchor || validMidLinks >= maxMidLinks) {\n    return anchor;\n  }\n  seenUrls.add(cleanHref);\n  validMidLinks++;\n  return `<a href=\"${cleanHref}\">${anchor}</a>`;\n});\n\n// 2. Deterministic keyword-based mid-blog interlink injector (NEVER fixed anchor text!)\nfunction injectKeywordLinkInParagraph(pHtml, phrases, targetUrl) {\n  let replaced = false;\n  const tokens = pHtml.split(/(<a\\b[^>]*>[\\s\\S]*?<\\/a>|<[^>]+>)/gi);\n  for (const phrase of phrases) {\n    if (replaced) break;\n    const rx = new RegExp(`\\\\b(${escapeRegex(phrase)})\\\\b`, 'i');\n    for (let i = 0; i < tokens.length; i++) {\n      if (i % 2 === 1 || !tokens[i]) continue;\n      if (rx.test(tokens[i])) {\n        tokens[i] = tokens[i].replace(rx, `<a href=\"${targetUrl}\">$1</a>`);\n        replaced = true;\n        break;\n      }\n    }\n  }\n  return { html: tokens.join(''), replaced };\n}\n\nconst articleKeywords = [\n  ...String(article.originalKeywords || '').split(/[,;\\n]/),\n  ...String(article.target_keywords || '').split(/[,;\\n]/),\n  ...(Array.isArray(article.keywords_used) ? article.keywords_used : [])\n].map(s => String(s || '').trim()).filter(s => s.length >= 4);\n\nconst candidateTargets = [\n  ...serviceLinks.map(l => {\n    const specificKw = String(l.target_keywords || '').split(/[,;\\n]/).map(s => s.trim()).filter(s => s.length >= 4);\n    const catWords = String(l.category || '').split(/[-_\\s]+/).filter(w => w.length >= 3 && w !== 'general');\n    const matchingArticleKws = articleKeywords.filter(k =>\n      catWords.some(w => k.toLowerCase().includes(w.toLowerCase())) ||\n      String(l.service_name || '').toLowerCase().split(/\\s+/).some(w => w.length >= 4 && k.toLowerCase().includes(w))\n    );\n    const serviceWords = String(l.service_name || '').split(/[,&|/]+/).map(s => s.trim()).filter(s => s.includes(' ') || s.length >= 12);\n    const phrases = [...new Set([...specificKw, ...matchingArticleKws, ...articleKeywords, ...serviceWords])]\n      .filter(p => !/^(general|services|main services|explore our services|click here|read more|learn more)$/i.test(p))\n      .sort((a, b) => b.length - a.length);\n    return { url: l.target_url, label: l.service_name, phrases };\n  }),\n  ...relatedBlogs.map(r => {\n    const blogKws = (Array.isArray(r.keywords_used) ? r.keywords_used : []).map(s => String(s || '').trim()).filter(s => s.length >= 4);\n    const phrases = [...new Set([...blogKws, ...articleKeywords])].sort((a, b) => b.length - a.length);\n    return { url: r.blog_url, label: r.title, phrases };\n  })\n].filter(t => t.url && !seenUrls.has(t.url));\n\nif (validMidLinks < maxMidLinks && candidateTargets.length > 0) {\n  const pMatches = [...updatedContent.matchAll(/<p\\b[^>]*>[\\s\\S]*?<\\/p>/gi)];\n  const totalP = pMatches.length;\n  const startIdx = totalP >= 5 ? 1 : 0;\n  const endIdx = totalP >= 5 ? totalP - 2 : Math.max(0, totalP - 1);\n  const usedParagraphs = new Set();\n\n  for (const target of candidateTargets) {\n    if (validMidLinks >= maxMidLinks) break;\n    if (!target.phrases.length) continue;\n\n    for (let idx = startIdx; idx <= endIdx; idx++) {\n      if (usedParagraphs.has(idx)) continue;\n      const originalP = pMatches[idx][0];\n      if (/<a\\b/i.test(originalP)) continue;\n      const res = injectKeywordLinkInParagraph(originalP, target.phrases, target.url);\n      if (res.replaced) {\n        updatedContent = updatedContent.replace(originalP, res.html);\n        pMatches[idx][0] = res.html;\n        usedParagraphs.add(idx);\n        seenUrls.add(target.url);\n        validMidLinks++;\n        break;\n      }\n    }\n  }\n}\n\nreturn [{\n  json: {\n    ...article,\n    content: updatedContent,\n    mid_interlinks_count: validMidLinks,\n    mid_interlink_urls: [...seenUrls]\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1008,
+        240
+      ],
+      "id": "0c8660b3-5493-42e3-92fe-3c7bcf065144",
+      "name": "Inject Category Interlinks",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH slug_match AS (SELECT id, queue_id, status FROM blog_articles WHERE slug = $1 LIMIT 1),\nqueue_match AS (SELECT id, queue_id, status FROM blog_articles WHERE queue_id = $2::bigint LIMIT 1)\nSELECT CASE\n  WHEN sm.id IS NOT NULL AND sm.queue_id <> $2::bigint THEN 'SKIP_DUPLICATE_SLUG'\n  WHEN sm.status = 'published' OR qm.status = 'published' THEN 'SKIP_PUBLISHED'\n  ELSE 'SAVE'\nEND AS decision\nFROM (SELECT 1) base LEFT JOIN slug_match sm ON TRUE LEFT JOIN queue_match qm ON TRUE;",
+        "options": {
+          "queryReplacement": "={{ [$json.slug, $json.queue_id] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        1520,
+        208
+      ],
+      "id": "21b26689-7cb5-49e1-b0ee-a28cf05ac7cd",
+      "name": "Check Existing Article",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "a34a914a-8791-4a51-883f-b2db38275c0a",
+              "leftValue": "={{ $json.decision }}",
+              "rightValue": "SAVE",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1760,
+        192
+      ],
+      "id": "63eba1c7-3841-4022-bb43-50e49a7405e1",
+      "name": "Should Save & Publish?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE blog_queue SET status = 'completed', completed_at = NOW(), claimed_at = NULL, last_error = 'Skipped: duplicate slug or already published' WHERE id = $1::bigint RETURNING id, status;",
+        "options": {
+          "queryReplacement": "={{ [$('Inject Category Interlinks').item.json.queue_id] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        2016,
+        256
+      ],
+      "id": "18cc5c3f-e26a-4fb5-af79-c75531ba528a",
+      "name": "Mark Skipped Job Completed",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO blog_articles (\n  queue_id, title, slug, content, excerpt, meta_description, keywords_used, quality_notes,\n  word_count, category, image_source, mid_interlinks_count, seo_score, seo_checks,\n  overview, seo_title, og_img_alt, faqs_json, schema_jsonld, cms_format_mode, status\n)\nVALUES (\n  $1::bigint, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb,\n  $9::integer, $10, $11, $12::integer, $13::integer, $14::jsonb,\n  $15, $16, $17, $18::jsonb, $19::jsonb, $20, 'ready_to_publish'\n)\nON CONFLICT (queue_id) DO UPDATE SET\n  title = EXCLUDED.title, slug = EXCLUDED.slug, content = EXCLUDED.content, excerpt = EXCLUDED.excerpt,\n  meta_description = EXCLUDED.meta_description, keywords_used = EXCLUDED.keywords_used,\n  quality_notes = EXCLUDED.quality_notes, word_count = EXCLUDED.word_count,\n  category = EXCLUDED.category, image_source = EXCLUDED.image_source,\n  mid_interlinks_count = EXCLUDED.mid_interlinks_count, seo_score = EXCLUDED.seo_score,\n  seo_checks = EXCLUDED.seo_checks, overview = EXCLUDED.overview,\n  seo_title = EXCLUDED.seo_title, og_img_alt = EXCLUDED.og_img_alt,\n  faqs_json = EXCLUDED.faqs_json, schema_jsonld = EXCLUDED.schema_jsonld,\n  cms_format_mode = EXCLUDED.cms_format_mode, updated_at = NOW()\nRETURNING id, queue_id, title, seo_title, slug, overview, content, excerpt, meta_description, og_img_alt, keywords_used, word_count, category, image_source, mid_interlinks_count, seo_score, faqs_json, schema_jsonld, cms_format_mode, status;",
+        "options": {
+          "queryReplacement": "={{ [\n  $('Polish & Format SEO HTML').item.json.queue_id,\n  $('Polish & Format SEO HTML').item.json.title,\n  $('Polish & Format SEO HTML').item.json.slug,\n  $('Polish & Format SEO HTML').item.json.content,\n  $('Polish & Format SEO HTML').item.json.excerpt,\n  $('Polish & Format SEO HTML').item.json.meta_description,\n  JSON.stringify($('Polish & Format SEO HTML').item.json.keywords_used || []),\n  JSON.stringify($('Polish & Format SEO HTML').item.json.quality_notes || []),\n  $('Polish & Format SEO HTML').item.json.word_count,\n  $('Polish & Format SEO HTML').item.json.category || 'general',\n  $('Polish & Format SEO HTML').item.json.image_source || null,\n  $('Polish & Format SEO HTML').item.json.mid_interlinks_count || 0,\n  $('Polish & Format SEO HTML').item.json.seo_score ?? null,\n  JSON.stringify($('Polish & Format SEO HTML').item.json.seo_checks || {}),\n  $('Polish & Format SEO HTML').item.json.overview || '',\n  $('Polish & Format SEO HTML').item.json.seo_title || $('Polish & Format SEO HTML').item.json.title,\n  $('Polish & Format SEO HTML').item.json.og_img_alt || '',\n  JSON.stringify($('Polish & Format SEO HTML').item.json.faqs || []),\n  JSON.stringify($('Polish & Format SEO HTML').item.json.schema || {}),\n  $('Polish & Format SEO HTML').item.json.cms_format_mode || 'universityvidya_split'\n] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        2016,
+        128
+      ],
+      "id": "604e2089-e427-4232-9296-fa6f20149ab1",
+      "name": "Save Valid Article",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.image_source }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "feature_image"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2240,
+        96
+      ],
+      "id": "1438bd16-b0b5-4c8a-b641-806183f36299",
+      "name": "Download Feature Image",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Build SEO Generation Context').item.json.publish_endpoint_url || 'https://api.growmedia.digital/api/REPLACE_PUBLISH_ENDPOINT' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "title",
+              "value": "={{ $('Save Valid Article').item.json.title }}"
+            },
+            {
+              "name": "slug",
+              "value": "={{ $('Save Valid Article').item.json.slug }}"
+            },
+            {
+              "name": "description",
+              "value": "={{ $('Polish & Format SEO HTML').item.json.description }}"
+            },
+            {
+              "name": "status",
+              "value": "Active"
+            },
+            {
+              "inputDataFieldName": "feature_image",
+              "name": "feature_image",
+              "parameterType": "formBinaryData"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3152,
+        48
+      ],
+      "id": "c061bf7e-7da4-489e-aa09-ba80a4ac84e8",
+      "name": "Auto-Publish via API (With Image)",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const res = $json;\nif (res.success !== true || !res.data || res.data.status !== 'Active') {\n  throw new Error(res.error || 'Website API did not confirm Active blog creation.');\n}\nconst orig = $('Save Valid Article').item.json;\nconst ctx = $('Build SEO Generation Context').item.json;\nconst slug = res.data.slug || orig.slug;\nconst baseUrl = String(ctx.site_base_url || 'https://www.growmedia.digital').replace(/\\/+$/, '');\nconst liveUrl = res.data.url || `${baseUrl}/blog/${encodeURIComponent(slug)}`;\nreturn {\n  json: {\n    articleId: orig.id,\n    queue_id: orig.queue_id,\n    slug,\n    blog_url: liveUrl\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3376,
+        32
+      ],
+      "id": "8ae211c4-8e5f-42e2-a439-8095779a7f11",
+      "name": "Verify API Response",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE blog_articles SET blog_url = $1, status = 'published', published_at = NOW(), updated_at = NOW() WHERE id = $2::bigint RETURNING id, queue_id, slug, blog_url, status, published_at;",
+        "options": {
+          "queryReplacement": "={{ [$json.blog_url, $json.articleId] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        3600,
+        32
+      ],
+      "id": "d04fc3fc-a5bc-4472-8899-c060ad139c56",
+      "name": "Update Published Article",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE blog_queue\nSET status = 'completed', completed_at = NOW(), claimed_at = NULL, last_error = NULL, updated_at = NOW()\nWHERE id = $1::bigint\nRETURNING\n  id,\n  status,\n  $2::text AS \"Published Date\",\n  $3::text AS \"Title\",\n  $4::text AS \"Live URL\",\n  $5::text AS \"Category\",\n  $6::text AS \"Word Count\",\n  $7::text AS \"Reading Time\",\n  $8::text AS \"Feature Image\",\n  'Published'::text AS \"Status\";",
+        "options": {
+          "queryReplacement": "={{ [\n  $json.queue_id,\n  String($('Update Published Article').item.json.published_at || $now.toISO()),\n  $('Save Valid Article').item.json.title,\n  $('Update Published Article').item.json.blog_url,\n  $('Polish & Format SEO HTML').item.json.category || 'general',\n  String($('Save Valid Article').item.json.word_count || 0),\n  $('Polish & Format SEO HTML').item.json.reading_time || '',\n  $('Save Valid Article').item.json.image_source || ''\n] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        3824,
+        48
+      ],
+      "id": "05de6d3a-ad2a-4a06-b1f5-e9b1d0eaa0ad",
+      "name": "Mark Queue Completed",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n    COUNT(*) FILTER (WHERE status = 'pending')::integer AS remaining_pending,\n    COUNT(*) FILTER (WHERE status = 'processing')::integer AS stuck_processing,\n    COUNT(*) FILTER (WHERE status = 'failed')::integer AS failed_jobs,\n    COALESCE((SELECT admin_alert_email FROM blog_client_settings WHERE id = 1), 'amanmulla4020@gmail.com') AS admin_alert_email\nFROM blog_queue;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        -608,
+        112
+      ],
+      "id": "a4aad351-989a-4856-8d5f-9a0d5a65e607",
+      "name": "Check Remaining Queue",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "f9dd693b-22ca-4503-b55c-54c30c19a44d",
+              "leftValue": "={{ $json.remaining_pending }}",
+              "rightValue": 3,
+              "operator": {
+                "type": "number",
+                "operation": "lte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -384,
+        112
+      ],
+      "id": "e8fbf676-68d1-464e-a376-e427ba4d488a",
+      "name": "Low Queue Alert? (<= 3)"
+    },
+    {
+      "parameters": {
+        "emailType": "text",
+        "message": "=Your blog automation queue currently has {{ $json.remaining_pending }} pending topics left.\n\nPlease upload your next Excel/CSV batch so daily autonomous publishing continues without interruption.",
+        "operation": "send",
+        "options": {
+          "appendAttribution": false
+        },
+        "resource": "message",
+        "sendTo": "={{ $json.admin_alert_email || 'amanmulla4020@gmail.com' }}",
+        "subject": "=Low Queue Alert: {{ $json.remaining_pending }} Blog Topics Remaining"
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        -144,
+        32
+      ],
+      "id": "2ba22c0a-b4ee-4601-8db1-4d06d7535a06",
+      "name": "Send Low-Queue Alert",
+      "webhookId": "1a7b3f20-383b-461b-8667-1f3b24d49cad",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO workflow_error_logs (\n    queue_id, node_name, provider, error_type, error_message, attempt_count, execution_id\n)\nVALUES ($1::bigint, $2, 'blog-publisher-v9', $3, $4, $5::integer, $6)\nRETURNING id, queue_id, error_type, error_message;",
+        "options": {
+          "queryReplacement": "={{ [\n  $('Process Blog Jobs Sequentially').item.json.id || null,\n  $json.permanent_client_error ? 'Validate & Normalize Client Image URL' : ($json.error?.node?.name || 'Publisher Pipeline'),\n  $json.permanent_client_error ? 'CLIENT_INPUT_ERROR' : 'NODE_EXECUTION_ERROR',\n  $json.error_message || (typeof $json.error === 'string' ? $json.error : '') || $json.error?.description || $json.error?.message || $json.message || 'Execution error during blog publishing',\n  $('Process Blog Jobs Sequentially').item.json.attempt_count || 1,\n  $execution.id\n] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        3392,
+        1008
+      ],
+      "id": "33ef72d5-0b67-4eae-8f86-3673d77fa4a3",
+      "name": "Log Failure to DB",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "cachedResultName": "03_Client_Publishing_Report_Template",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1wssypckpMBUzsUvqHojI3ILV9q8LwjObpiaIDGSh38w/edit?usp=drivesdk",
+          "mode": "list",
+          "value": "1wssypckpMBUzsUvqHojI3ILV9q8LwjObpiaIDGSh38w"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Published Blogs"
+        },
+        "columns": {
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false,
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": [
+            "Title"
+          ],
+          "schema": [
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Published Date",
+              "id": "Published Date",
+              "removed": false,
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Title",
+              "id": "Title",
+              "removed": false,
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Live URL",
+              "id": "Live URL",
+              "removed": false,
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Category",
+              "id": "Category",
+              "removed": false,
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Word Count",
+              "id": "Word Count",
+              "removed": false,
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Reading Time",
+              "id": "Reading Time",
+              "removed": false,
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Feature Image",
+              "id": "Feature Image",
+              "removed": false,
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Status",
+              "id": "Status",
+              "removed": false,
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "value": {}
+        },
+        "options": {
+          "handlingExtraData": "ignoreIt"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        4048,
+        48
+      ],
+      "id": "32858b3b-fb71-4d97-9297-38256b13b904",
+      "name": "Append or update row in sheet",
+      "retryOnFail": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "blog-publish-now",
+        "authentication": "headerAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -2080,
+        544
+      ],
+      "id": "bdf69c9a-2e6e-4e6e-a369-c39cd68a4d2a",
+      "name": "Webhook",
+      "webhookId": "54ccf748-1bf1-4890-a70c-a89aa1515462"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "699b6122-ef78-44df-9cc1-30f51c51ba6d",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "failed",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        3872,
+        1008
+      ],
+      "id": "1ecf13cd-d610-48ad-a1d3-652513445a27",
+      "name": "Is Permanently Failed?"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1wssypckpMBUzsUvqHojI3ILV9q8LwjObpiaIDGSh38w",
+          "mode": "list",
+          "cachedResultName": "03_Client_Publishing_Report_Template",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1wssypckpMBUzsUvqHojI3ILV9q8LwjObpiaIDGSh38w/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1275179389,
+          "mode": "list",
+          "cachedResultName": "Needs Attention",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1wssypckpMBUzsUvqHojI3ILV9q8LwjObpiaIDGSh38w/edit#gid=1275179389"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Date": "={{ $now.toISO() }}",
+            "Title": "={{ $('Process Blog Jobs Sequentially').item.json.title }}",
+            "Category": "={{ $('Process Blog Jobs Sequentially').item.json.category || 'general' }}",
+            "Issue Summary": "={{ $json.last_error || $('Log Failure to DB').item.json.error_message || 'Failed after 3 attempts' }}",
+            "Status": "Needs Review"
+          },
+          "matchingColumns": [
+            "Title"
+          ],
+          "schema": [
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Title",
+              "displayName": "Title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Category",
+              "displayName": "Category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Issue Summary",
+              "displayName": "Issue Summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        4176,
+        1024
+      ],
+      "id": "3b812925-8afb-4b36-9106-667f88db26e4",
+      "name": "Needs Attention",
+      "retryOnFail": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "resize",
+        "dataPropertyName": "feature_image",
+        "width": 1200,
+        "height": 1200,
+        "resizeOption": "onlyIfLarger",
+        "options": {
+          "fileName": "={{ $('Save Valid Article').item.json.slug || 'feature-image' }}.webp",
+          "format": "webp"
+        }
+      },
+      "type": "n8n-nodes-base.editImage",
+      "typeVersion": 1,
+      "position": [
+        2672,
+        80
+      ],
+      "id": "3ad2886d-6b0d-45cc-8c3f-7efed54a827d",
+      "name": "Convert Image to WebP",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "amount": 45
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        4272,
+        48
+      ],
+      "id": "1584e3d1-c7f6-4b44-a7b1-ea457cf47038",
+      "name": "Wait 45s (Rate-Limit Pacing)",
+      "webhookId": "c2d3e4f5-a6b7-4c8d-9e0f-1a2b3c4d5e6f"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const item = $input.item;\nconst bin = item.binary?.feature_image;\n\nif (!bin) {\n  throw new Error('Image download returned no file. Verify the Feature Image URL in your upload sheet is publicly accessible.');\n}\n\nconst mime = String(bin.mimeType || '').toLowerCase();\nif (!mime.startsWith('image/')) {\n  throw new Error(`Feature Image URL returned '${mime || 'non-image content'}' instead of an image (if using Google Drive, set link access to 'Anyone with the link').`);\n}\n\nconst hasData = Boolean(bin.data || bin.id);\nif (!hasData) {\n  throw new Error('Downloaded Feature Image file is empty (0 bytes). Please replace the image URL.');\n}\n\nreturn {\n  json: {\n    ...item.json,\n    image_verified: true,\n    image_mime_type: mime\n  },\n  binary: item.binary\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2464,
+        80
+      ],
+      "id": "b1fb2683-aac6-44c3-a8e0-b5168daba788",
+      "name": "Verify Image Binary",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const job = $input.item.json;\n\nfunction normalizeUrl(raw) {\n  let u = String(raw ?? '').trim();\n  if (!u) return '';\n  const mdMatch = u.match(/\\((https?:\\/\\/[^\\s)]+)\\)/i) || u.match(/(https?:\\/\\/[^\\s\\]>]+)/i);\n  if (mdMatch) u = mdMatch[1].trim();\n  const driveFileMatch = u.match(/drive\\.google\\.com\\/file\\/d\\/([a-zA-Z0-9_-]+)/i);\n  const driveOpenMatch = u.match(/drive\\.google\\.com\\/open\\?id=([a-zA-Z0-9_-]+)/i);\n  if (driveFileMatch) u = `https://drive.google.com/uc?export=download&id=${driveFileMatch[1]}`;\n  else if (driveOpenMatch) u = `https://drive.google.com/uc?export=download&id=${driveOpenMatch[1]}`;\n  if (/dropbox\\.com\\//i.test(u)) {\n    u = u.replace(/([?&])dl=0\\b/i, '$1dl=1');\n    if (!/[?&]dl=1\\b/i.test(u)) u += (u.includes('?') ? '&' : '?') + 'dl=1';\n  }\n  return u;\n}\n\nlet rawUrl = normalizeUrl(job.image_source);\nlet usedFallback = false;\nconst isValidHttp = u => /^https?:\\/\\/[^\\s]+\\.[^\\s]+/i.test(u);\n\nif (!isValidHttp(rawUrl)) {\n  const fallbackUrl = normalizeUrl(job.default_image_url);\n  if (isValidHttp(fallbackUrl)) {\n    rawUrl = fallbackUrl;\n    usedFallback = true;\n  }\n}\n\nif (!rawUrl || !isValidHttp(rawUrl)) {\n  return {\n    json: {\n      ...job,\n      queue_id: job.id,\n      image_valid: false,\n      permanent_client_error: true,\n      error_message: 'Action Required: Feature Image URL is missing or invalid in your upload sheet (and no default_image_url is configured). Add a direct image URL or public Google Drive link.'\n    }\n  };\n}\n\nreturn {\n  json: {\n    ...job,\n    queue_id: job.id,\n    image_source: rawUrl,\n    used_default_image: usedFallback,\n    image_valid: true,\n    permanent_client_error: false\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        288
+      ],
+      "id": "e91c034b-936e-4359-bb28-1818502f3945",
+      "name": "Validate & Normalize Client Image URL"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "22b3c4d5-e6f7-4a8b-9c0d-1e2f3a4b5c6d",
+              "leftValue": "={{ $json.image_valid === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -240,
+        640
+      ],
+      "id": "22482418-8655-42d2-9f1f-c3caaaba997f",
+      "name": "Has Valid Client Image URL?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const job = $('Validate & Normalize Client Image URL').item.json;\nconst rawInterlinks = $('Fetch Category Interlinks').all().map(i => i.json).filter(l => l && l.target_url && !l.error);\nconst rawRelated = $('Fetch Related Published Blogs').all().map(i => i.json).filter(r => r && r.blog_url && !r.error);\n\nconst minWords = Math.max(1200, Number(job.min_words || 1200));\nconst maxWords = Math.max(minWords + 400, Number(job.max_words || 3000));\nconst targetWords = Math.min(maxWords - 100, Math.max(minWords + 150, Number(job.target_words || Math.round((minWords + maxWords) / 2))));\nconst midInterlinkCount = Math.min(5, Math.max(1, Number(job.mid_interlink_count || 3)));\nconst includeFaqs = job.include_faqs === undefined || job.include_faqs === null ? true : Boolean(job.include_faqs);\nconst faqPromptDirective = includeFaqs\n  ? 'Include a `faqs` JSON array of 5-8 helpful `{ \"question\": \"...\", \"answer\": \"...\" }` objects (NOT duplicated as raw HTML inside `content`).'\n  : 'FAQs are DISABLED for this client. Do NOT include any FAQ section or Q&A list inside `content` or `overview`. Always return `\"faqs\": []` and put 100% of the requested target/min word count inside the main `<h2>` editorial sections.';\n\nconst serviceLinks = rawInterlinks.slice(0, 4).map(l => ({\n  service_name: String(l.service_name || '').trim(),\n  category: String(l.category || '').trim(),\n  target_url: String(l.target_url || '').trim(),\n  target_keywords: String(l.target_keywords || '').trim(),\n  short_description: String(l.short_description || '').trim()\n}));\n\nconst relatedBlogs = rawRelated.slice(0, 2).map(r => ({\n  title: String(r.title || '').trim(),\n  blog_url: String(r.blog_url || '').trim(),\n  keywords_used: Array.isArray(r.keywords_used) ? r.keywords_used : []\n}));\n\nconst allowedUrls = [...new Set([\n  ...serviceLinks.map(l => l.target_url),\n  ...relatedBlogs.map(r => r.blog_url)\n].filter(Boolean))];\n\nconst linkLines = [\n  ...serviceLinks.map((l, idx) => `${idx + 1}. URL: ${l.target_url} | Topic: ${l.service_name} | Keyword ideas: ${l.target_keywords || l.category}`),\n  ...relatedBlogs.map((r, idx) => `${serviceLinks.length + idx + 1}. URL: ${r.blog_url} | Related Guide: ${r.title}`)\n];\n\nconst seoInterlinkBrief = linkLines.length > 0\n  ? `Place ${midInterlinkCount} natural contextual internal links inside the MIDDLE body <p> paragraphs (sections 2 through N-1; NEVER in overview, headings, tables, or FAQs). Hyperlink ONLY important SEO keywords or natural descriptive keyphrases from this article—NEVER use fixed generic anchors like \"Explore Our Services\" or \"Click here\". Use ONLY URLs from this verified list:\\n${linkLines.join('\\n')}`\n  : 'Focus on deep topical SEO coverage; do not invent or guess internal URLs.';\n\nreturn [{\n  json: {\n    queue_id: Number(job.id),\n    originalTitle: job.title,\n    originalKeywords: job.keywords,\n    originalPrompt: job.prompt,\n    target_keywords: job.target_keywords || job.keywords,\n    category: job.category || 'general',\n    image_source: job.image_source,\n    publish_mode: job.publish_mode || 'auto',\n    min_words: minWords,\n    max_words: maxWords,\n    target_words: targetWords,\n    mid_interlink_count: midInterlinkCount,\n    cms_format_mode: job.cms_format_mode || 'universityvidya_split',\n    site_name: job.site_name || 'GrowMedia Digital',\n    site_base_url: String(job.site_base_url || 'https://www.growmedia.digital').replace(/\\/+$/, ''),\n    author_name: job.author_name || 'Editorial Team',\n    include_inline_toc: Boolean(job.include_inline_toc),\n    include_faqs: includeFaqs,\n    faq_prompt_directive: faqPromptDirective,\n    publish_endpoint_url: job.publish_endpoint_url || 'https://api.growmedia.digital/api/REPLACE_PUBLISH_ENDPOINT',\n    admin_alert_email: job.admin_alert_email || 'amanmulla4020@gmail.com',\n    service_interlinks: serviceLinks,\n    related_blogs: relatedBlogs,\n    allowed_link_urls: allowedUrls,\n    seo_interlink_brief: seoInterlinkBrief,\n    attemptCount: 1,\n    maxAttempts: 3\n  }\n}];"
+      },
+      "id": "57c6a271-b0c7-4a85-82e9-1650d90f1380",
+      "name": "Build SEO Generation Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -304,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini"
+        },
+        "responses": {
+          "values": [
+            {
+              "content": "You are a senior industry specialist and SEO editor. Write authoritative, clean editorial HTML blog articles (>=1,200 visible words matching target/min/max bounds). Format `overview` as a single <p>...</p> intro paragraph and `content` using clean <h2><strong>Heading</strong></h2> and short 2-4 sentence <p>...</p> sections (with natural <ul> or <table> only when data genuinely warrants comparison). Do NOT include <h1>, <div class='blog-toc'>, <div class='key-takeaways'>, <p class='blog-reading-time'>, <section class='related-articles'>, numbered headings (\"1. ...\"), <h2>Conclusion</h2>, or AI cliches (\"In today's digital-first/fast-paced world\", \"Delve into\", \"Unlock the power of\"). Hyperlink important SEO keywords naturally in middle <p> tags ONLY using verified URLs provided. Follow the FAQ Requirement in the prompt (either 5-8 `{question, answer}` objects in `faqs`, or `\"faqs\": []` with zero FAQ HTML in `content` and full word count in `<h2>` sections). Return ONLY one valid JSON object with keys: title, seo_title, slug, overview, meta_description, og_img_alt, excerpt, content, faqs, keywords_used, quality_notes.",
+              "role": "system"
+            },
+            {
+              "content": "={{ $json.retryPrompt || (\"Write a complete, authoritative editorial blog post.\\nTitle: \" + $('Build SEO Generation Context').item.json.originalTitle + \"\\nKeywords: \" + $('Build SEO Generation Context').item.json.originalKeywords + \"\\nExtra Keywords: \" + $('Build SEO Generation Context').item.json.target_keywords + \"\\nInstructions: \" + $('Build SEO Generation Context').item.json.originalPrompt + \"\\nTarget approximately \" + $('Build SEO Generation Context').item.json.target_words + \" words (strict minimum: \" + $('Build SEO Generation Context').item.json.min_words + \"; max: \" + $('Build SEO Generation Context').item.json.max_words + \").\\n\" + $('Build SEO Generation Context').item.json.seo_interlink_brief + \"\\nFAQ Requirement: \" + $('Build SEO Generation Context').item.json.faq_prompt_directive) }}"
+            }
+          ]
+        },
+        "simplify": false,
+        "builtInTools": {},
+        "options": {
+          "maxTokens": 8192,
+          "temperature": 0.3
+        },
+        "operation": "response",
+        "resource": "text"
+      },
+      "id": "1ccc2390-e5bd-4aaf-85e4-337348135461",
+      "name": "OpenAI Fallback Generator",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        -272,
+        752
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nconst cmsMode = String(item.cms_format_mode || 'universityvidya_split').trim();\nconst siteName = String(item.site_name || 'GrowMedia Digital').trim();\nconst siteBaseUrl = String(item.site_base_url || 'https://www.growmedia.digital').replace(/\\/+$/, '');\nconst authorName = String(item.author_name || 'Editorial Team').trim();\nconst includeToc = Boolean(item.include_inline_toc);\nconst includeFaqs = item.include_faqs === undefined || item.include_faqs === null ? true : Boolean(item.include_faqs);\n\nfunction decodeHtml(v) {\n  return String(v || '').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&quot;/gi, '\"')\n    .replace(/&#39;|&apos;/gi, \"'\").replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')\n    .replace(/&#(\\d+);/g, (_, n) => String.fromCodePoint(Number(n)))\n    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)));\n}\nfunction stripTags(html) {\n  return decodeHtml(String(html || '').replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, ' ')\n    .replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi, ' ').replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ')).trim();\n}\nfunction countVisibleWords(html) {\n  const m = stripTags(html).match(/[\\p{L}\\p{N}]+(?:['’-][\\p{L}\\p{N}]+)*/gu);\n  return m ? m.length : 0;\n}\nfunction escapeHtml(s) {\n  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n}\n\n// 1. Clean overview (<p>...</p>)\nlet overview = String(item.overview || '')\n  .replace(/<\\/?(?:div|section|article|main|span|header|footer)\\b[^>]*>/gi, '')\n  .replace(/\\s+style=['\"][^'\"]*['\"]/gi, '')\n  .replace(/\\*\\*(.+?)\\*\\*/g, '<strong>$1</strong>')\n  .replace(/<strong>\\s*<strong>([\\s\\S]*?)<\\/strong>\\s*<\\/strong>/gi, '<strong>$1</strong>')\n  .trim();\nif (overview && !/^<p\\b/i.test(overview)) overview = `<p>${stripTags(overview)}</p>`;\noverview = overview.replace(/<a\\b([^>]*?)href=['\"]([^'\"]+)['\"]([^>]*?)>/gi, '<a href=\"$2\">');\n\n// 2. Clean editorial description body matching universityvidya.in formatting\nlet body = String(item.content || '')\n  .replace(/<p\\b[^>]*class=['\"][^'\"]*blog-reading-time[^'\"]*['\"][^>]*>[\\s\\S]*?<\\/p>/gi, '')\n  .replace(/<div\\b[^>]*class=['\"][^'\"]*(?:blog-toc|key-takeaways)[^'\"]*['\"][^>]*>[\\s\\S]*?<\\/div>/gi, '')\n  .replace(/<section\\b[^>]*class=['\"][^'\"]*related-articles[^'\"]*['\"][^>]*>[\\s\\S]*?<\\/section>/gi, '')\n  .replace(/<\\/?(?:div|section|article|main|header|footer)\\b[^>]*>/gi, '')\n  .replace(/<h1\\b[^>]*>[\\s\\S]*?<\\/h1>/gi, '')\n  .replace(/\\s+(?:style|data-[a-z0-9_-]+)=['\"][^'\"]*['\"]/gi, '')\n  .replace(/\\*\\*(.+?)\\*\\*/g, '<strong>$1</strong>')\n  .replace(/<p\\b[^>]*>\\s*(?:&nbsp;|\\s)*<\\/p>/gi, '')\n  .trim();\n\nif (!includeFaqs) {\n  body = body.replace(/<h2\\b[^>]*>(?:\\s*<strong\\b[^>]*>)?\\s*(?:[^<]*frequently asked questions[^<]*|faqs?)\\s*(?:<\\/strong>)?\\s*<\\/h2>[\\s\\S]*$/i, '').trim();\n}\n\n// Normalize headings cleanly as <h2><strong>...</strong></h2> without AI numbering or Conclusion H2\nconst tocItems = [];\nlet h2Idx = 0;\nbody = body\n  .replace(/<h4\\b([^>]*)>([\\s\\S]*?)<\\/h4>/gi, '<h3>$2</h3>')\n  .replace(/<h2\\b[^>]*>([\\s\\S]*?)<\\/h2>/gi, (_, inner) => {\n    h2Idx++;\n    let cleanInner = stripTags(inner).replace(/^\\d+\\s*[.):\\-]\\s*/, '').trim();\n    if (/^(?:conclusion|summary|final thoughts)$/i.test(cleanInner)) {\n      cleanInner = 'Key Takeaways and Next Steps';\n    }\n    const anchorId = 'section-' + h2Idx + '-' + cleanInner.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);\n    tocItems.push(`<li><a href=\"#${anchorId}\">${escapeHtml(cleanInner)}</a></li>`);\n    return includeToc\n      ? `<h2 id=\"${anchorId}\"><strong>${escapeHtml(cleanInner)}</strong></h2>`\n      : `<h2><strong>${escapeHtml(cleanInner)}</strong></h2>`;\n  })\n  .replace(/<a\\b[^>]*href=['\"]([^'\"]+)['\"][^>]*>([\\s\\S]*?)<\\/a>/gi, '<a href=\"$1\">$2</a>')\n  .replace(/<strong>\\s*<strong>([\\s\\S]*?)<\\/strong>\\s*<\\/strong>/gi, '<strong>$1</strong>')\n  .replace(/\\n{3,}/g, '\\n')\n  .trim();\n\n// Optional clean inline TOC only if client explicitly toggled include_inline_toc = true\nif (includeToc && tocItems.length >= 2) {\n  body = `<ul>\\n${tocItems.join('\\n')}\\n</ul>\\n${body}`;\n}\n\n// 3. Clean FAQs array (empty when include_faqs is disabled)\nconst faqs = !includeFaqs ? [] : (Array.isArray(item.faqs) ? item.faqs : [])\n  .map((f, idx) => ({\n    id: idx + 1,\n    question: stripTags(f?.question || ''),\n    answer: stripTags(f?.answer || '')\n  }))\n  .filter(f => f.question.length >= 8 && f.answer.length >= 12);\n\n// 4. Deterministic JSON-LD Schema (@graph matching universityvidya.in)\nconst slug = String(item.slug || '').trim();\nconst canonicalUrl = `${siteBaseUrl}/blog/${encodeURIComponent(slug)}`;\nconst seoTitle = String(item.seo_title || item.title || '').trim();\nconst metaDesc = String(item.meta_description || '').trim();\nconst nowIso = new Date().toISOString();\n\nconst graph = [\n  {\n    '@type': 'Organization',\n    '@id': `${siteBaseUrl}/#organization`,\n    name: siteName,\n    url: `${siteBaseUrl}/`\n  },\n  {\n    '@type': 'WebSite',\n    '@id': `${siteBaseUrl}/#website`,\n    url: `${siteBaseUrl}/`,\n    name: siteName,\n    publisher: { '@id': `${siteBaseUrl}/#organization` }\n  },\n  {\n    '@type': 'WebPage',\n    '@id': `${canonicalUrl}#webpage`,\n    url: canonicalUrl,\n    name: seoTitle,\n    description: metaDesc,\n    isPartOf: { '@id': `${siteBaseUrl}/#website` }\n  },\n  {\n    '@type': 'Article',\n    '@id': `${canonicalUrl}#article`,\n    headline: String(item.title || '').trim(),\n    description: metaDesc,\n    datePublished: nowIso,\n    dateModified: nowIso,\n    author: { '@type': 'Person', name: authorName },\n    publisher: { '@id': `${siteBaseUrl}/#organization` },\n    mainEntityOfPage: { '@id': `${canonicalUrl}#webpage` },\n    keywords: Array.isArray(item.keywords_used) ? item.keywords_used.join(', ') : String(item.originalKeywords || '')\n  },\n  {\n    '@type': 'BreadcrumbList',\n    '@id': `${canonicalUrl}#breadcrumb`,\n    itemListElement: [\n      { '@type': 'ListItem', position: 1, name: 'Home', item: `${siteBaseUrl}/` },\n      { '@type': 'ListItem', position: 2, name: 'Blog', item: `${siteBaseUrl}/blog` },\n      { '@type': 'ListItem', position: 3, name: String(item.title || '').trim(), item: canonicalUrl }\n    ]\n  }\n];\n\nif (faqs.length > 0) {\n  graph.push({\n    '@type': 'FAQPage',\n    '@id': `${canonicalUrl}#faq`,\n    mainEntity: faqs.map(f => ({\n      '@type': 'Question',\n      name: f.question,\n      acceptedAnswer: { '@type': 'Answer', text: f.answer }\n    }))\n  });\n}\n\nconst schemaJsonLd = { '@context': 'https://schema.org', '@graph': graph };\n\n// 5. Build CMS mode description & content\nconst faqHtmlBlock = faqs.length > 0\n  ? `<h2><strong>Frequently Asked Questions</strong></h2>` +\n    faqs.map(f => `<h3>${escapeHtml(f.question)}</h3><p>${escapeHtml(f.answer)}</p>`).join('')\n  : '';\n\nconst finalDescription = cmsMode === 'single_html'\n  ? [overview, body, faqHtmlBlock].filter(Boolean).join('')\n  : body;\n\nconst storedContent = cmsMode === 'single_html'\n  ? finalDescription\n  : [overview, body].filter(Boolean).join('\\n');\n\nconst faqsText = faqs.map(f => `${f.question} ${f.answer}`).join(' ');\nconst totalArticleWords = countVisibleWords(`${overview} ${body} ${faqsText}`);\nconst minWords = Math.max(1200, Number(item.min_words || 1200));\nconst maxWordsAllowed = Math.max(minWords + 400, Number(item.max_words || 3000)) + 300;\nif (totalArticleWords < minWords || totalArticleWords > maxWordsAllowed) {\n  throw new Error(`Pre-publish word count gate blocked article: words=${totalArticleWords} (min=${minWords}, max=${maxWordsAllowed}).`);\n}\n\nconst readingTimeMinutes = Math.max(1, Math.ceil(totalArticleWords / 225));\nconst readingTimeLabel = `${readingTimeMinutes} min read`;\n\nreturn [{\n  json: {\n    ...item,\n    overview,\n    description: finalDescription,\n    content: storedContent,\n    faqs,\n    schema: schemaJsonLd,\n    canonical_url: canonicalUrl,\n    word_count: totalArticleWords,\n    reading_time: readingTimeLabel,\n    seo_checks: {\n      ...(item.seo_checks || {}),\n      mid_interlinks_placed: item.mid_interlinks_count || 0,\n      mid_interlink_urls: item.mid_interlink_urls || [],\n      cms_format_mode: cmsMode,\n      schema_nodes: graph.map(g => g['@type']),\n      include_faqs: includeFaqs,\n      faq_count: faqs.length\n    }\n  }\n}];"
+      },
+      "id": "9e7f5e6f-3bbc-45ba-92c9-cfe824adeede",
+      "name": "Polish & Format SEO HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1248,
+        224
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "live-endpoint-ok",
+              "leftValue": "={{ $('Save Valid Article').item.json.publish_mode !== 'review' && !/REPLACE_PUBLISH_ENDPOINT|example\\.com|client\\.com/i.test($('Build SEO Generation Context').item.json.publish_endpoint_url || '') }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              },
+              "rightValue": ""
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          }
+        },
+        "options": {}
+      },
+      "id": "43d0b0db-ecae-4cef-ae44-cb743865f017",
+      "name": "Should Auto-Publish Live?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2912,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE blog_queue\nSET status = 'completed', completed_at = NOW(), claimed_at = NULL, last_error = 'Staged ready_to_publish in blog_articles (awaiting live publish_endpoint_url or review)', updated_at = NOW()\nWHERE id = $1::bigint\nRETURNING\n  id,\n  status,\n  $2::text AS \"Published Date\",\n  $3::text AS \"Title\",\n  'Pending Live Endpoint'::text AS \"Live URL\",\n  $4::text AS \"Category\",\n  $5::text AS \"Word Count\",\n  $6::text AS \"Reading Time\",\n  $7::text AS \"Feature Image\",\n  'Staged (Ready)'::text AS \"Status\";",
+        "options": {
+          "queryReplacement": "={{ [\n  $('Save Valid Article').item.json.queue_id,\n  String($now.toISO()),\n  $('Save Valid Article').item.json.title,\n  $('Polish & Format SEO HTML').item.json.category || 'general',\n  String($('Save Valid Article').item.json.word_count || 0),\n  $('Polish & Format SEO HTML').item.json.reading_time || '',\n  $('Save Valid Article').item.json.image_source || ''\n] }}"
+        }
+      },
+      "id": "331cc285-7533-43f4-af7d-c54d063536ed",
+      "name": "Mark Queue Staged (Ready)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        3152,
+        256
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "cachedResultName": "03_Client_Publishing_Report_Template",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1wssypckpMBUzsUvqHojI3ILV9q8LwjObpiaIDGSh38w/edit?usp=drivesdk",
+          "mode": "list",
+          "value": "1wssypckpMBUzsUvqHojI3ILV9q8LwjObpiaIDGSh38w"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Published Blogs"
+        },
+        "columns": {
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false,
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": [
+            "Title"
+          ],
+          "schema": [
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Published Date",
+              "id": "Published Date",
+              "removed": false,
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Title",
+              "id": "Title",
+              "removed": false,
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Live URL",
+              "id": "Live URL",
+              "removed": false,
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Category",
+              "id": "Category",
+              "removed": false,
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Word Count",
+              "id": "Word Count",
+              "removed": false,
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Reading Time",
+              "id": "Reading Time",
+              "removed": false,
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Feature Image",
+              "id": "Feature Image",
+              "removed": false,
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Status",
+              "id": "Status",
+              "removed": false,
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "value": {}
+        },
+        "options": {
+          "handlingExtraData": "ignoreIt"
+        }
+      },
+      "id": "f6add852-3508-4dd3-842a-a365b910d942",
+      "name": "Record Staged Row in Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3456,
+        256
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "519769d0-7265-4011-b6a4-c879e3975f69",
+      "name": "Has Live Check Endpoint?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -1328,
+        720
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "has-live-check-url",
+              "leftValue": "={{ !/REPLACE_PUBLISH_ENDPOINT|example\\.com|client\\.com/i.test($json.publish_endpoint_url || '') }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              },
+              "rightValue": ""
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          }
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Daily Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Stale Processing Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Stale Processing Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Stale Processing Jobs": {
+      "main": [
+        [
+          {
+            "node": "Has Stale Jobs?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Stale Jobs?": {
+      "main": [
+        [
+          {
+            "node": "Process Stale Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Claim Pending Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Stale Jobs": {
+      "main": [
+        [
+          {
+            "node": "Claim Pending Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Has Live Check Endpoint?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Website Published": {
+      "main": [
+        [
+          {
+            "node": "Match Stale Job on Website",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Process Stale Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match Stale Job on Website": {
+      "main": [
+        [
+          {
+            "node": "Already Live on Website?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already Live on Website?": {
+      "main": [
+        [
+          {
+            "node": "Mark Stale Completed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Recover Stale Job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Stale Completed": {
+      "main": [
+        [
+          {
+            "node": "Process Stale Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recover Stale Job": {
+      "main": [
+        [
+          {
+            "node": "Process Stale Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Pending Jobs": {
+      "main": [
+        [
+          {
+            "node": "Jobs Claimed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Jobs Claimed?": {
+      "main": [
+        [
+          {
+            "node": "Process Blog Jobs Sequentially",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Check Remaining Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Blog Jobs Sequentially": {
+      "main": [
+        [
+          {
+            "node": "Check Remaining Queue",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Validate & Normalize Client Image URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Generate Article": {
+      "main": [
+        [
+          {
+            "node": "Common Response Normalizer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "OpenAI Fallback Generator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama Fallback Generator": {
+      "main": [
+        [
+          {
+            "node": "Common Response Normalizer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Failure to DB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Common Response Normalizer": {
+      "main": [
+        [
+          {
+            "node": "Validate Blog Article",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Blog Article": {
+      "main": [
+        [
+          {
+            "node": "Is Article Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Article Valid?": {
+      "main": [
+        [
+          {
+            "node": "Inject Category Interlinks",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Section-Targeted Retry Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Section-Targeted Retry Prompt": {
+      "main": [
+        [
+          {
+            "node": "Retry Allowed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retry Allowed?": {
+      "main": [
+        [
+          {
+            "node": "Gemini Retry Generation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Failure to DB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Retry Generation": {
+      "main": [
+        [
+          {
+            "node": "Common Response Normalizer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "OpenAI Fallback Generator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Job Failed": {
+      "main": [
+        [
+          {
+            "node": "Is Permanently Failed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Category Interlinks": {
+      "main": [
+        [
+          {
+            "node": "Fetch Related Published Blogs",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Inject Category Interlinks": {
+      "main": [
+        [
+          {
+            "node": "Polish & Format SEO HTML",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Failure to DB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Existing Article": {
+      "main": [
+        [
+          {
+            "node": "Should Save & Publish?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Failure to DB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Save & Publish?": {
+      "main": [
+        [
+          {
+            "node": "Save Valid Article",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Skipped Job Completed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Skipped Job Completed": {
+      "main": [
+        [
+          {
+            "node": "Process Blog Jobs Sequentially",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Valid Article": {
+      "main": [
+        [
+          {
+            "node": "Download Feature Image",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Failure to DB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Feature Image": {
+      "main": [
+        [
+          {
+            "node": "Verify Image Binary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Failure to DB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auto-Publish via API (With Image)": {
+      "main": [
+        [
+          {
+            "node": "Verify API Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Failure to DB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify API Response": {
+      "main": [
+        [
+          {
+            "node": "Update Published Article",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Failure to DB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Published Article": {
+      "main": [
+        [
+          {
+            "node": "Mark Queue Completed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Failure to DB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Queue Completed": {
+      "main": [
+        [
+          {
+            "node": "Append or update row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Remaining Queue": {
+      "main": [
+        [
+          {
+            "node": "Low Queue Alert? (<= 3)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Low Queue Alert? (<= 3)": {
+      "main": [
+        [
+          {
+            "node": "Send Low-Queue Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Failure to DB": {
+      "main": [
+        [
+          {
+            "node": "Mark Job Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append or update row in sheet": {
+      "main": [
+        [
+          {
+            "node": "Wait 45s (Rate-Limit Pacing)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Get Stale Processing Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Permanently Failed?": {
+      "main": [
+        [
+          {
+            "node": "Needs Attention",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Process Blog Jobs Sequentially",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Attention": {
+      "main": [
+        [
+          {
+            "node": "Process Blog Jobs Sequentially",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert Image to WebP": {
+      "main": [
+        [
+          {
+            "node": "Should Auto-Publish Live?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Failure to DB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 45s (Rate-Limit Pacing)": {
+      "main": [
+        [
+          {
+            "node": "Process Blog Jobs Sequentially",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Image Binary": {
+      "main": [
+        [
+          {
+            "node": "Convert Image to WebP",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Failure to DB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate & Normalize Client Image URL": {
+      "main": [
+        [
+          {
+            "node": "Has Valid Client Image URL?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Valid Client Image URL?": {
+      "main": [
+        [
+          {
+            "node": "Fetch Category Interlinks",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Failure to DB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Related Published Blogs": {
+      "main": [
+        [
+          {
+            "node": "Build SEO Generation Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build SEO Generation Context": {
+      "main": [
+        [
+          {
+            "node": "Gemini Generate Article",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Fallback Generator": {
+      "main": [
+        [
+          {
+            "node": "Common Response Normalizer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ollama Fallback Generator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Polish & Format SEO HTML": {
+      "main": [
+        [
+          {
+            "node": "Check Existing Article",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Failure to DB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Auto-Publish Live?": {
+      "main": [
+        [
+          {
+            "node": "Auto-Publish via API (With Image)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Queue Staged (Ready)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Queue Staged (Ready)": {
+      "main": [
+        [
+          {
+            "node": "Record Staged Row in Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Staged Row in Sheet": {
+      "main": [
+        [
+          {
+            "node": "Process Blog Jobs Sequentially",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Low-Queue Alert": {
+      "main": [
+        null,
+        []
+      ]
+    },
+    "Has Live Check Endpoint?": {
+      "main": [
+        [
+          {
+            "node": "Check Website Published",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Recover Stale Job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true,
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "kDRmmwq7m3XCBJdL",
+    "timezone": "Asia/Kolkata",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "pinData": {},
+  "description": "24/7 SEO autonomous blog publisher (v9.1): clean universityvidya-style editorial HTML, structured FAQs & JSON-LD schema, 3-tier AI failover (Gemini -> OpenAI -> Ollama), keyword mid-blog links, WebP optimization, and zero-fail staging guard."
+}
