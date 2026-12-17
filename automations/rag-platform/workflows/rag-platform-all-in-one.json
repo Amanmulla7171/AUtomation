@@ -1,0 +1,825 @@
+{
+  "name": "RAG Platform — All-in-One API & Container Bridge",
+  "description": "All-in-one RAG Platform workflow connecting n8n to the internal rag-api container on automation-net (upload, query, delete, health check, and error capture) while keeping Blog Automation separate.",
+  "nodes": [
+    {
+      "id": "1cbdaa6b-7fde-4dc5-9669-718013b6b114",
+      "name": "Manual Health Check",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "e0fa5dc9-42a2-41e9-9bfb-7d9a9e5854b8",
+      "name": "Check RAG API (Manual)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://rag-api:8000/health",
+        "authentication": "none",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "2e414b0e-f27a-475d-9175-a9fcb90df4a5",
+      "name": "Webhook RAG Health",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        448,
+        1424
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "rag-health",
+        "authentication": "none",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "d7075591-fd0f-4705-817c-0f8a02bf0cda"
+    },
+    {
+      "id": "f9358ad8-8339-4271-8d04-11d7e044cda7",
+      "name": "Get RAG API Health",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        1424
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://rag-api:8000/health",
+        "authentication": "none",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "32d19527-a694-467a-b9aa-e9f26994b250",
+      "name": "Respond 200 Health",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        896,
+        1424
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"ok\", service: \"rag-api\", ...$json } }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "ab78e4fa-66e7-4d2a-addb-a26d46f5b22f",
+      "name": "Respond 502 RAG Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        896,
+        560
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"error\", error: \"upstream_error\", message: $json.error?.message || $json.message || \"rag-api request failed\" } }}",
+        "options": {
+          "responseCode": 502
+        }
+      }
+    },
+    {
+      "id": "c1af5440-135d-4efa-a19b-af8caa60dac2",
+      "name": "Webhook Upload Document",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        224
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rag-upload",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {
+          "binaryData": true
+        }
+      },
+      "webhookId": "8db3263f-764e-4969-8cce-c749a31e69de",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "RAG Webhook Auth"
+        }
+      }
+    },
+    {
+      "id": "b0bf3a22-c123-4b67-b3a3-eee28830826d",
+      "name": "Prepare Upload Binary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        224
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const item = $input.first();\nconst binary = item?.binary || {};\nconst keys = Object.keys(binary);\nconst fileKey = binary.file ? 'file' : (binary.data ? 'data' : keys[0]);\nconst fileObj = fileKey ? binary[fileKey] : null;\nconst q = item?.json?.query || {};\nconst b = item?.json?.body || {};\nconst tenantId = String(q.tenant_id || b.tenant_id || 'default').trim();\nconst collectionId = String(q.collection_id || b.collection_id || 'knowledge').trim();\nif (!fileObj) {\n  return [{ json: { valid: false, error: 'missing_file', message: 'Upload a PDF, DOCX, TXT, MD, or CSV file as multipart field \"file\" or \"data\".' } }];\n}\nreturn [{\n  json: { valid: true, tenant_id: tenantId, collection_id: collectionId },\n  binary: { file: fileObj }\n}];"
+      }
+    },
+    {
+      "id": "0b04b5ce-1567-4565-8644-3cf2ff43dac1",
+      "name": "Has Upload File?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        448,
+        224
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $(\"Prepare Upload Binary\").item.json.valid === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "f898cc90-1aec-4ffe-ab4e-15e2e9f8d94d",
+      "name": "RAG API Ingest Document",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        224
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://rag-api:8000/v1/documents",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendQuery": true,
+        "specifyQuery": "keypair",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "tenant_id",
+              "value": "={{ $(\"Prepare Upload Binary\").item.json.tenant_id }}"
+            },
+            {
+              "name": "collection_id",
+              "value": "={{ $(\"Prepare Upload Binary\").item.json.collection_id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "file"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "a0bc71e2-865e-4cbc-985f-634b8b0b430a",
+      "name": "Respond 400 Upload Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        672,
+        416
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"error\", error: $(\"Prepare Upload Binary\").item.json.error || \"validation_error\", message: $(\"Prepare Upload Binary\").item.json.message } }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "1c6d55dd-d184-45c2-8599-5cd524054e6e",
+      "name": "Respond 200 Indexed",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        896,
+        224
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"ok\", ...$json } }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "fdb18e73-3af3-4cbc-9d59-3715b4a382ab",
+      "name": "Webhook Ask RAG",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        224,
+        608
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rag-ask",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "e4239098-3aa2-4430-a010-dac26753ac16",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "RAG Webhook Auth"
+        }
+      }
+    },
+    {
+      "id": "34e4d98d-fd55-481b-8d15-151458dfa2a7",
+      "name": "Has Question?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        448,
+        608
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ String(($(\"Webhook Ask RAG\").item.json.body || $(\"Webhook Ask RAG\").item.json).question || \"\").trim() }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "c77a2a71-5b51-438c-a732-7a5551dd767e",
+      "name": "RAG API Query",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        608
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://rag-api:8000/v1/rag/query",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ (() => { const b = $(\"Webhook Ask RAG\").item.json.body || $(\"Webhook Ask RAG\").item.json; const payload = { tenant_id: String(b.tenant_id || \"default\").trim(), question: String(b.question || \"\").trim(), top_k: Math.min(20, Math.max(1, Number(b.top_k || 5) || 5)) }; if (b.system_prompt) payload.system_prompt = String(b.system_prompt); return payload; })() }}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "78b0dc2c-719a-47d9-83ca-c82756cd8389",
+      "name": "Respond 400 Ask Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        672,
+        848
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"error\", error: \"validation_error\", message: \"Provide a non-empty question string in JSON body.\" } }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "a547fc7e-7f71-41f6-9068-4427907bb3f4",
+      "name": "Respond 200 Answer",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        896,
+        752
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"ok\", ...$json } }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "8f2a501b-8e6c-4f81-8cd7-396775b9d75b",
+      "name": "Webhook Delete Document",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        224,
+        1040
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rag-delete",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "747a74c6-6f46-4127-958a-36537da450c0",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "RAG Webhook Auth"
+        }
+      }
+    },
+    {
+      "id": "fb1dc613-af22-4fac-9490-49753b383e0c",
+      "name": "Has Document ID?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        448,
+        1040
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ String(($(\"Webhook Delete Document\").item.json.body || $(\"Webhook Delete Document\").item.json).document_id || $(\"Webhook Delete Document\").item.json.query?.document_id || \"\").trim() }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "d52a5096-3587-4395-9ecc-72809e091e50",
+      "name": "RAG API Delete Document",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        1040
+      ],
+      "parameters": {
+        "method": "DELETE",
+        "url": "={{ \"http://rag-api:8000/v1/documents/\" + encodeURIComponent(String(($(\"Webhook Delete Document\").item.json.body || $(\"Webhook Delete Document\").item.json).document_id || $(\"Webhook Delete Document\").item.json.query?.document_id || \"\").trim()) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendQuery": true,
+        "specifyQuery": "keypair",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "tenant_id",
+              "value": "={{ String(($(\"Webhook Delete Document\").item.json.body || $(\"Webhook Delete Document\").item.json).tenant_id || $(\"Webhook Delete Document\").item.json.query?.tenant_id || \"default\").trim() }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "875a2f63-4446-45f1-9ec4-216f28066429",
+      "name": "Respond 400 Delete Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        672,
+        1232
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"error\", error: \"validation_error\", message: \"Provide document_id (and optional tenant_id) to delete.\" } }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "f0241239-d7d5-470d-92cf-b33e8ff44a5c",
+      "name": "Respond 200 Deleted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        896,
+        1040
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"ok\", ...$json } }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "f1fe575b-c716-4e1b-a445-4db873a10fb5",
+      "name": "RAG Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        1648
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "70def394-1871-4e16-a4c6-7d936c480b0b",
+      "name": "Capture RAG Error Details",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        224,
+        1648
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "err-wf",
+              "name": "workflow",
+              "value": "={{ $json.workflow?.name || \"RAG Platform\" }}",
+              "type": "string"
+            },
+            {
+              "id": "err-node",
+              "name": "failed_node",
+              "value": "={{ $json.execution?.lastNodeExecuted || \"unknown\" }}",
+              "type": "string"
+            },
+            {
+              "id": "err-msg",
+              "name": "error_message",
+              "value": "={{ $json.execution?.error?.message || \"Unknown error\" }}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "fd1deceb-5573-4f55-9be1-c8d44cbfa612",
+      "name": "Sticky Note 5f25978b",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "### Health Check\nGET /webhook/rag-health or Manual Trigger",
+        "color": 7,
+        "height": 464,
+        "width": 1056
+      }
+    },
+    {
+      "id": "671c8e40-3782-4b81-817f-d39c9c1f2256",
+      "name": "Sticky Note 26daecae",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        128
+      ],
+      "parameters": {
+        "content": "### Document Ingestion\nPOST /webhook/rag-upload -> rag-api /v1/documents",
+        "color": 4,
+        "height": 464,
+        "width": 1056
+      }
+    },
+    {
+      "id": "3eeaebcc-3846-4539-a6e2-049bfb445600",
+      "name": "Sticky Note 96918e8f",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        192,
+        512
+      ],
+      "parameters": {
+        "content": "### Retrieval & Answer\nPOST /webhook/rag-ask -> rag-api /v1/rag/query",
+        "color": 5,
+        "height": 464,
+        "width": 832
+      }
+    },
+    {
+      "id": "cb03df45-a336-4471-952d-87912b5ade58",
+      "name": "Sticky Note 3b2b1441",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        464
+      ],
+      "parameters": {
+        "content": "### Delete & Errors\nPOST /webhook/rag-delete + shared 502/Error Trigger",
+        "color": 3,
+        "height": 464,
+        "width": 1056
+      }
+    }
+  ],
+  "connections": {
+    "Manual Health Check": {
+      "main": [
+        [
+          {
+            "node": "Check RAG API (Manual)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook RAG Health": {
+      "main": [
+        [
+          {
+            "node": "Get RAG API Health",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get RAG API Health": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 Health",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 502 RAG Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook Upload Document": {
+      "main": [
+        [
+          {
+            "node": "Prepare Upload Binary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Upload Binary": {
+      "main": [
+        [
+          {
+            "node": "Has Upload File?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Upload File?": {
+      "main": [
+        [
+          {
+            "node": "RAG API Ingest Document",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 400 Upload Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG API Ingest Document": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 Indexed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 502 RAG Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook Ask RAG": {
+      "main": [
+        [
+          {
+            "node": "Has Question?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Question?": {
+      "main": [
+        [
+          {
+            "node": "RAG API Query",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 400 Ask Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG API Query": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 Answer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 502 RAG Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook Delete Document": {
+      "main": [
+        [
+          {
+            "node": "Has Document ID?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Document ID?": {
+      "main": [
+        [
+          {
+            "node": "RAG API Delete Document",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 400 Delete Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG API Delete Document": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 Deleted",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 502 RAG Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Capture RAG Error Details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "pinData": {}
+}

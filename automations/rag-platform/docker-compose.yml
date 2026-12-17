@@ -1,0 +1,51 @@
+services:
+  rag-api:
+    build: .
+    container_name: rag-api
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      qdrant:
+        condition: service_started
+    ports:
+      - "127.0.0.1:${RAG_PORT:-8000}:8000"
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.rag-api.rule=Host(`${RAG_HOST}`)
+      - traefik.http.routers.rag-api.entrypoints=websecure
+      - traefik.http.routers.rag-api.tls=true
+      - traefik.http.routers.rag-api.tls.certresolver=letsencrypt
+      - traefik.http.services.rag-api.loadbalancer.server.port=8000
+    volumes:
+      - rag_uploads:/app/uploads
+    networks:
+      - rag-internal
+      - automation-net
+      - root_default
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  qdrant:
+    image: qdrant/qdrant:v1.13.6
+    container_name: rag-qdrant
+    restart: unless-stopped
+    volumes:
+      - qdrant_data:/qdrant/storage
+    networks:
+      - rag-internal
+    # Intentionally private on rag-internal only (no host ports exposed)
+
+volumes:
+  qdrant_data:
+  rag_uploads:
+
+networks:
+  rag-internal:
+    driver: bridge
+  automation-net:
+    external: true
+  root_default:
+    external: true
