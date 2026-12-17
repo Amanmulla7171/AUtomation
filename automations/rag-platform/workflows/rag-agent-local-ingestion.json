@@ -1,50 +1,65 @@
 {
-  "name": "My workflow 2 (RAG Container Connected)",
-  "description": "Container-connected RAG workflow: ingests local /files into Postgres + rag-api (Qdrant) with deduplication, and answers chat queries via AI Agent + Gemini + rag-api.",
+  "name": "My workflow 2",
   "nodes": [
     {
-      "id": "86762e39-b015-4978-9778-1449d7742a01",
-      "name": "Manual Ingest Trigger",
+      "id": "2df0cabf-e44c-4950-8dab-3fd1e5d0b4d0",
+      "name": "When clicking \u2018Test workflow\u2019",
       "type": "n8n-nodes-base.manualTrigger",
       "typeVersion": 1,
       "position": [
-        160,
-        720
+        480,
+        1280
       ],
       "parameters": {}
     },
     {
-      "id": "8b6722e3-d0a6-4ce8-bdb9-75d7f72dd132",
-      "name": "Init & Fetch Indexed Files",
+      "id": "3af9a113-37d8-467e-a3cd-c1507407553b",
+      "name": "Get All Files",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.9,
       "position": [
-        380,
-        720
+        704,
+        1280
       ],
       "parameters": {
         "operation": "executeQuery",
         "options": {},
-        "query": "CREATE TABLE IF NOT EXISTS rag_files (\n  id BIGSERIAL PRIMARY KEY,\n  storage_id TEXT UNIQUE NOT NULL,\n  name TEXT NOT NULL,\n  document_id TEXT,\n  chunks_indexed INTEGER NOT NULL DEFAULT 0,\n  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()\n);\nSELECT COALESCE(json_agg(storage_id), '[]'::json) AS indexed_ids FROM rag_files;",
-        "resource": "database"
+        "query": "CREATE TABLE IF NOT EXISTS files (\n  id SERIAL PRIMARY KEY,\n  name TEXT NOT NULL,\n  storage_id TEXT UNIQUE NOT NULL,\n  created_at TIMESTAMPTZ DEFAULT NOW()\n);\nSELECT id, name, storage_id, created_at FROM files;"
       },
+      "alwaysOutputData": true,
       "credentials": {
         "postgres": {
+          "id": "i0CrG9Zn2NlkUowT",
           "name": "Postgres account"
         }
       }
     },
     {
-      "id": "137661f2-7304-484e-a3de-1687bc2afca2",
-      "name": "Read Local Files (/files)",
+      "id": "dd310d65-a511-4ad9-b275-71cd79c36c68",
+      "name": "Aggregate",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        928,
+        1280
+      ],
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "options": {}
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "fd757eda-16fa-423b-b739-2769e8827401",
+      "name": "Get All files",
       "type": "n8n-nodes-base.readWriteFile",
       "typeVersion": 1.1,
       "position": [
-        600,
-        720
+        1152,
+        1280
       ],
       "parameters": {
-        "fileSelector": "/files/*.{pdf,docx,txt,md,csv}",
+        "fileSelector": "/files/*.{pdf,txt,md}",
         "operation": "read",
         "options": {
           "dataPropertyName": "data"
@@ -52,13 +67,13 @@
       }
     },
     {
-      "id": "e3dbc486-55fc-415a-8112-1bbd04e912c1",
-      "name": "Loop Over Files",
+      "id": "93314168-8ccf-451d-b90e-4526ccbdc7a5",
+      "name": "Loop Over Items",
       "type": "n8n-nodes-base.splitInBatches",
       "typeVersion": 3,
       "position": [
-        820,
-        720
+        1376,
+        1280
       ],
       "parameters": {
         "batchSize": 1,
@@ -66,20 +81,21 @@
       }
     },
     {
-      "id": "12107792-d215-414f-a570-84bb70159741",
-      "name": "Is New File?",
+      "id": "c1d84135-0dec-4766-9b36-31a812cf60d9",
+      "name": "If",
       "type": "n8n-nodes-base.if",
-      "typeVersion": 2.4,
+      "typeVersion": 2.2,
       "position": [
-        1040,
-        720
+        1584,
+        1280
       ],
       "parameters": {
         "conditions": {
           "combinator": "and",
           "conditions": [
             {
-              "leftValue": "={{ !($(\"Init & Fetch Indexed Files\").first().json.indexed_ids || []).includes(String($binary?.data?.fileName || $json.fileName || \"\")) }}",
+              "id": "not-already-indexed",
+              "leftValue": "={{ !$('Aggregate').first()?.json?.data || !Array.isArray($('Aggregate').first()?.json?.data) || !$('Aggregate').first().json.data.some(item => item.storage_id === String($('Loop Over Items').item.json.fileName || $('Loop Over Items').item.json.id || '').split('/').pop()) }}",
               "operator": {
                 "operation": "true",
                 "singleValue": true,
@@ -88,7 +104,8 @@
               "rightValue": ""
             },
             {
-              "leftValue": "={{ Boolean($binary?.data) }}",
+              "id": "valid-file-name",
+              "leftValue": "={{ Boolean($json.fileName) && !String($json.fileName).split('/').pop().startsWith('.') && String($json.fileName).split('/').pop() !== '.emptyFolderPlaceholder' }}",
               "operator": {
                 "operation": "true",
                 "singleValue": true,
@@ -108,312 +125,590 @@
       }
     },
     {
-      "id": "acd05c02-29bc-4d2f-9448-f0a9b4f38093",
-      "name": "Ingest Into RAG Container",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
+      "id": "fe34dfe0-b8ab-4e2f-93a9-69bf420fc19a",
+      "name": "Download",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
       "position": [
-        1260,
-        640
+        1808,
+        1280
       ],
       "parameters": {
-        "authentication": "genericCredentialType",
-        "bodyParameters": {
-          "parameters": [
-            {
-              "inputDataFieldName": "data",
-              "name": "file",
-              "parameterType": "formBinaryData"
-            }
-          ]
-        },
-        "contentType": "multipart-form-data",
-        "genericAuthType": "httpTemplatedCustomAuth",
-        "method": "POST",
+        "fileSelector": "={{ String($json.fileName).startsWith('/') ? $json.fileName : (($json.directory || '/files') + '/' + $json.fileName) }}",
+        "operation": "read",
         "options": {
-          "timeout": 90000
-        },
-        "queryParameters": {
-          "parameters": [
-            {
-              "name": "tenant_id",
-              "value": "default"
-            },
-            {
-              "name": "collection_id",
-              "value": "knowledge"
-            }
-          ]
-        },
-        "sendBody": true,
-        "sendQuery": true,
-        "specifyQuery": "keypair",
-        "url": "http://rag-api:8000/v1/documents"
-      },
-      "onError": "continueErrorOutput",
-      "retryOnFail": true,
-      "maxTries": 2,
-      "waitBetweenTries": 3000,
-      "credentials": {
-        "httpTemplatedCustomAuth": {
-          "name": "RAG API Key"
+          "dataPropertyName": "data"
         }
       }
     },
     {
-      "id": "d6fc886e-e559-4838-b131-7526622947c2",
-      "name": "Record File in Postgres",
+      "id": "8f18a5fd-2db7-48dd-bbff-48e77dad2f52",
+      "name": "Switch",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        2016,
+        1280
+      ],
+      "parameters": {
+        "mode": "rules",
+        "options": {},
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "is-text-file",
+                    "leftValue": "={{ $binary.data?.fileExtension == undefined || $binary.data?.fileExtension === 'txt' || $binary.data?.fileExtension === 'md' }}",
+                    "operator": {
+                      "operation": "true",
+                      "singleValue": true,
+                      "type": "boolean"
+                    },
+                    "rightValue": ""
+                  }
+                ],
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                }
+              },
+              "outputKey": "txt",
+              "renameOutput": true
+            },
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "is-pdf-file",
+                    "leftValue": "={{ $binary.data?.fileExtension }}",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "string"
+                    },
+                    "rightValue": "pdf"
+                  }
+                ],
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                }
+              },
+              "outputKey": "pdf",
+              "renameOutput": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "1af12fbc-ff59-4bc6-a92d-d1e3c1f9c83c",
+      "name": "Extract Document Text",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        2224,
+        1184
+      ],
+      "parameters": {
+        "destinationKey": "data",
+        "operation": "text"
+      }
+    },
+    {
+      "id": "485647c3-2a2f-4821-ba26-99b580c90c52",
+      "name": "Extract Document PDF",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        2224,
+        1392
+      ],
+      "parameters": {
+        "operation": "pdf"
+      }
+    },
+    {
+      "id": "fb56d21a-ce1f-4723-849e-331fd83f27f5",
+      "name": "Merge",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.3,
+      "position": [
+        2448,
+        1280
+      ],
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2
+      }
+    },
+    {
+      "id": "89cee1e6-ba6d-4655-9b9f-13b0160b546b",
+      "name": "Create File record2",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.9,
       "position": [
-        1480,
-        640
+        2656,
+        1280
       ],
       "parameters": {
         "operation": "executeQuery",
         "options": {
-          "queryReplacement": "={{ [String($json.filename || $(\"Loop Over Files\").item.binary?.data?.fileName || \"unknown\"), String($json.filename || $(\"Loop Over Files\").item.binary?.data?.fileName || \"unknown\"), String($json.document_id || \"\"), Number($json.chunks_indexed || 0)] }}"
+          "queryReplacement": "={{ [String($('Loop Over Items').item.json.fileName || $('Loop Over Items').item.json.name || 'unknown').split('/').pop(), String($('Loop Over Items').item.json.fileName || $('Loop Over Items').item.json.id || 'unknown').split('/').pop()] }}"
         },
-        "query": "INSERT INTO rag_files (storage_id, name, document_id, chunks_indexed)\nVALUES ($1, $2, $3, $4::int)\nON CONFLICT (storage_id) DO UPDATE SET\n  document_id = EXCLUDED.document_id,\n  chunks_indexed = EXCLUDED.chunks_indexed;",
-        "resource": "database"
+        "query": "INSERT INTO files (name, storage_id)\nVALUES ($1, $2)\nON CONFLICT (storage_id) DO UPDATE SET name = EXCLUDED.name\nRETURNING id, name, storage_id, created_at;"
       },
       "credentials": {
         "postgres": {
+          "id": "i0CrG9Zn2NlkUowT",
           "name": "Postgres account"
         }
       }
     },
     {
-      "id": "9ebdca4a-7c27-4744-88fc-912d732666c5",
-      "name": "When chat message received",
-      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
-      "typeVersion": 1.5,
+      "id": "80d864c6-5073-45f5-ae59-767f228a628e",
+      "name": "Insert into Qdrant Vectorstore",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
+      "typeVersion": 1.4,
       "position": [
-        380,
-        180
+        2864,
+        1280
       ],
       "parameters": {
+        "mode": "insert",
         "options": {},
-        "public": false
-      },
-      "webhookId": "fbea2309-6669-487a-ad30-a4b002911762"
-    },
-    {
-      "id": "c5f91a57-4c35-4ac5-9036-fbb3f2b10e89",
-      "name": "AI Agent",
-      "type": "@n8n/n8n-nodes-langchain.agent",
-      "typeVersion": 3.1,
-      "position": [
-        640,
-        180
-      ],
-      "parameters": {
-        "options": {
-          "systemMessage": "You are a grounded RAG knowledge-base assistant. Always call the `search_knowledge_base` tool to look up facts from uploaded documents before answering. Answer strictly from retrieved sources and cite source filenames or [Source N] when available. If the knowledge base does not contain the answer, say so clearly."
-        },
-        "promptType": "auto"
+        "qdrantCollection": {
+          "__rl": true,
+          "mode": "id",
+          "value": "documents"
+        }
       }
     },
     {
-      "id": "362bbf6e-2e53-4a3f-ba96-19cb5861a79a",
-      "name": "Google Gemini Chat Model",
-      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
-      "typeVersion": 1.2,
+      "id": "b82b6933-df6e-4b91-8639-26b5f6b8539d",
+      "name": "Embeddings Google Gemini",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
+      "typeVersion": 1,
       "position": [
-        520,
-        400
+        2752,
+        1488
       ],
       "parameters": {
-        "modelName": "models/gemini-2.5-flash",
-        "options": {
-          "temperature": 0.2
-        }
+        "modelName": "models/gemini-embedding-001"
       },
       "credentials": {
         "googlePalmApi": {
+          "id": "CTv0w14ZldgE9VZV",
           "name": "Google Gemini(PaLM) Api account"
         }
       }
     },
     {
-      "id": "fd2c7e54-292c-4591-8503-fcdc3441d70b",
-      "name": "Chat Memory",
-      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
-      "typeVersion": 1.4,
+      "id": "3fc03ebc-e0ea-429a-baae-2d46a802b758",
+      "name": "Default Data Loader",
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
       "position": [
-        700,
-        400
+        2944,
+        1488
       ],
       "parameters": {
-        "contextWindowLength": 10,
-        "sessionIdType": "fromInput"
+        "dataType": "json",
+        "jsonData": "={{ $('Merge').item?.json?.data ?? $('Merge').item?.json?.text ?? $('Merge').last()?.json?.data ?? $('Merge').last()?.json?.text }}",
+        "jsonMode": "expressionData",
+        "options": {
+          "metadata": {
+            "metadataValues": [
+              {
+                "name": "file_id",
+                "value": "={{ String($json.id) }}"
+              }
+            ]
+          }
+        },
+        "textSplittingMode": "custom"
       }
     },
     {
-      "id": "1619f02c-f63d-477f-9c02-f96d2a632143",
-      "name": "search_knowledge_base",
-      "type": "n8n-nodes-base.httpRequestTool",
-      "typeVersion": 4.5,
+      "id": "cd4dbcfb-de9c-4681-a9d6-bd2b1ce4bfea",
+      "name": "Recursive Character Text Splitter",
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
       "position": [
-        880,
-        400
+        2944,
+        1680
       ],
       "parameters": {
-        "authentication": "genericCredentialType",
-        "bodyParameters": {
-          "parameters": [
-            {
-              "name": "tenant_id",
-              "value": "default"
-            },
-            {
-              "name": "question",
-              "value": "={{ $fromAI('question', 'Natural-language search query or user question to answer from the indexed knowledge base', 'string') }}"
-            },
-            {
-              "name": "top_k",
-              "value": "5"
-            }
-          ]
-        },
-        "contentType": "json",
-        "genericAuthType": "httpTemplatedCustomAuth",
-        "method": "POST",
+        "chunkOverlap": 200,
+        "chunkSize": 500,
+        "options": {}
+      }
+    },
+    {
+      "id": "faad1448-c72a-42a2-a73c-d0e960181811",
+      "name": "When chat message received",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        1520,
+        448
+      ],
+      "parameters": {
+        "options": {}
+      },
+      "webhookId": "ea3c9905-7ce4-493d-b211-922dcc8fa2d0"
+    },
+    {
+      "id": "a01dddd6-d634-435e-8289-32a463690c9b",
+      "name": "AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        1776,
+        448
+      ],
+      "parameters": {
         "options": {
-          "timeout": 60000
+          "systemMessage": "You are a helpful RAG assistant. Always use the Vector Store tool to search indexed documents before answering. Base your response on retrieved document content and state clearly if the answer is not in the documents."
         },
-        "sendBody": true,
-        "specifyBody": "keypair",
-        "toolDescription": "Search the self-hosted Qdrant RAG knowledge base (via rag-api) to answer questions from uploaded documents. Pass the full user question.",
-        "url": "http://rag-api:8000/v1/rag/query"
+        "promptType": "auto"
+      }
+    },
+    {
+      "id": "41d40fac-e18e-4d55-900a-0248cb54efa3",
+      "name": "Google Gemini Chat Model1",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1680,
+        656
+      ],
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash",
+        "options": {}
       },
       "credentials": {
-        "httpTemplatedCustomAuth": {
-          "name": "RAG API Key"
+        "googlePalmApi": {
+          "id": "CTv0w14ZldgE9VZV",
+          "name": "Google Gemini(PaLM) Api account"
         }
       }
     },
     {
-      "id": "ce68a661-e2c1-44bf-9366-1d599442ba86",
-      "name": "Note Scenario 1",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
+      "id": "93b86bf0-641c-411e-b353-76af04e88875",
+      "name": "Vector Store Tool1",
+      "type": "@n8n/n8n-nodes-langchain.toolVectorStore",
+      "typeVersion": 1.1,
       "position": [
-        100,
-        520
+        1856,
+        656
       ],
       "parameters": {
-        "color": 4,
-        "content": "### Scenario 1 — Container /files Ingestion -> Postgres & rag-api (Qdrant)\nDrop PDF/DOCX/TXT/MD/CSV into ./local-files and click Test workflow",
-        "height": 420,
-        "width": 1620
+        "description": "Retrieve data from the indexed knowledge base documents",
+        "topK": 8
       }
     },
     {
-      "id": "5b674f48-57fa-40e0-a08d-59171a9f7167",
-      "name": "Note Scenario 2",
+      "id": "054537bf-cc0b-4a23-848d-5c3577401dc7",
+      "name": "Qdrant Vector Store",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
+      "typeVersion": 1.4,
+      "position": [
+        1792,
+        800
+      ],
+      "parameters": {
+        "mode": "retrieve",
+        "options": {},
+        "qdrantCollection": {
+          "__rl": true,
+          "mode": "id",
+          "value": "documents"
+        }
+      }
+    },
+    {
+      "id": "b9aa66d9-c4ac-497c-8513-22edb14f32b9",
+      "name": "Embeddings Google Gemini2",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        1792,
+        960
+      ],
+      "parameters": {
+        "modelName": "models/gemini-embedding-001"
+      },
+      "credentials": {
+        "googlePalmApi": {
+          "id": "CTv0w14ZldgE9VZV",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "id": "8e834140-966f-4f9e-bdb2-d08aff97be10",
+      "name": "Google Gemini Chat Model2",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        2048,
+        800
+      ],
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash",
+        "options": {}
+      },
+      "credentials": {
+        "googlePalmApi": {
+          "id": "CTv0w14ZldgE9VZV",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "id": "5db9caf9-db8d-4913-b9a1-f3bfdaa4e99e",
+      "name": "Sticky Note10",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        300,
-        80
+        432,
+        1088
       ],
       "parameters": {
         "color": 5,
-        "content": "### Scenario 2 — AI Agent Chat -> Gemini + rag-api (Qdrant)\nChat with indexed documents using http://rag-api:8000/v1/rag/query",
-        "height": 460,
-        "width": 820
+        "content": "## Scenario 1 - Flow for adding new files from container /files to Postgres + Qdrant\nDrop PDF/TXT/MD files into ./local-files (mounted at /files in n8n) and click Test workflow.",
+        "height": 760,
+        "width": 2740
+      }
+    },
+    {
+      "id": "b597d01b-90f5-4c64-ae1f-17f677432156",
+      "name": "Sticky Note8",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1376,
+        304
+      ],
+      "parameters": {
+        "color": 5,
+        "content": "## Scenario 2 - AI agent (Gemini + Qdrant Vector Store)",
+        "height": 800,
+        "width": 960
+      }
+    },
+    {
+      "id": "ca81d8eb-2ac5-4cb9-97ea-35e25b37c8ff",
+      "name": "Sticky Note - Final Connection",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2672,
+        1136
+      ],
+      "parameters": {
+        "color": 4,
+        "content": "### Connect Qdrant Credential Last\nCreate a QdrantApi credential in n8n with URL http://rag-qdrant:6333 (leave API key empty) and select it in both Qdrant Vector Store nodes.",
+        "height": 112,
+        "width": 440
       }
     }
   ],
   "connections": {
-    "Manual Ingest Trigger": {
+    "When clicking \u2018Test workflow\u2019": {
       "main": [
         [
           {
-            "node": "Init & Fetch Indexed Files",
+            "node": "Get All Files",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Init & Fetch Indexed Files": {
+    "Get All Files": {
       "main": [
         [
           {
-            "node": "Read Local Files (/files)",
+            "node": "Aggregate",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Read Local Files (/files)": {
+    "Aggregate": {
       "main": [
         [
           {
-            "node": "Loop Over Files",
+            "node": "Get All files",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Loop Over Files": {
+    "Get All files": {
       "main": [
-        [],
         [
           {
-            "node": "Is New File?",
+            "node": "Loop Over Items",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Is New File?": {
+    "Loop Over Items": {
+      "main": [
+        null,
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
       "main": [
         [
           {
-            "node": "Ingest Into RAG Container",
+            "node": "Download",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Loop Over Files",
+            "node": "Loop Over Items",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Ingest Into RAG Container": {
+    "Download": {
       "main": [
         [
           {
-            "node": "Record File in Postgres",
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "Extract Document Text",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Loop Over Files",
+            "node": "Extract Document PDF",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Record File in Postgres": {
+    "Extract Document Text": {
       "main": [
         [
           {
-            "node": "Loop Over Files",
+            "node": "Merge",
             "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Document PDF": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Create File record2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create File record2": {
+      "main": [
+        [
+          {
+            "node": "Insert into Qdrant Vectorstore",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert into Qdrant Vectorstore": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings Google Gemini": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Insert into Qdrant Vectorstore",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recursive Character Text Splitter": {
+      "ai_textSplitter": [
+        [
+          {
+            "node": "Default Data Loader",
+            "type": "ai_textSplitter",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Default Data Loader": {
+      "ai_document": [
+        [
+          {
+            "node": "Insert into Qdrant Vectorstore",
+            "type": "ai_document",
             "index": 0
           }
         ]
@@ -430,7 +725,7 @@
         ]
       ]
     },
-    "Google Gemini Chat Model": {
+    "Google Gemini Chat Model1": {
       "ai_languageModel": [
         [
           {
@@ -441,18 +736,7 @@
         ]
       ]
     },
-    "Chat Memory": {
-      "ai_memory": [
-        [
-          {
-            "node": "AI Agent",
-            "type": "ai_memory",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "search_knowledge_base": {
+    "Vector Store Tool1": {
       "ai_tool": [
         [
           {
@@ -462,10 +746,81 @@
           }
         ]
       ]
+    },
+    "Google Gemini Chat Model2": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Vector Store Tool1",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qdrant Vector Store": {
+      "ai_vectorStore": [
+        [
+          {
+            "node": "Vector Store Tool1",
+            "type": "ai_vectorStore",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings Google Gemini2": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Qdrant Vector Store",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
   },
-  "pinData": {}
+  "nodeGroups": [
+    {
+      "id": "554ab631-c995-4ed6-b7a6-de0b0aaf206c",
+      "name": "Document Ingestion Pipeline",
+      "nodeNames": [
+        "Get All Files",
+        "Aggregate",
+        "Get All files",
+        "Loop Over Items",
+        "If",
+        "Download",
+        "Switch",
+        "Extract Document Text",
+        "Extract Document PDF",
+        "Merge",
+        "Create File record2",
+        "Insert into Qdrant Vectorstore",
+        "Embeddings Google Gemini",
+        "Default Data Loader",
+        "Recursive Character Text Splitter"
+      ],
+      "description": "Reads container /files, deduplicates via Postgres files table, extracts TXT/PDF, splits chunks, and embeds into Qdrant"
+    },
+    {
+      "id": "865dc6ce-7942-4825-a434-96a9d807b179",
+      "name": "RAG Chat Agent",
+      "nodeNames": [
+        "AI Agent",
+        "Google Gemini Chat Model1",
+        "Vector Store Tool1",
+        "Qdrant Vector Store",
+        "Embeddings Google Gemini2",
+        "Google Gemini Chat Model2"
+      ],
+      "description": "Answers chat queries using Gemini and Qdrant Vector Store retrieval"
+    }
+  ]
 }

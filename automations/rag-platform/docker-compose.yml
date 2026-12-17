@@ -36,7 +36,8 @@ services:
       - qdrant_data:/qdrant/storage
     networks:
       - rag-internal
-    # Intentionally private on rag-internal only (no host ports exposed)
+      - automation-net
+    # Intentionally private on internal Docker networks only (no host ports exposed; reachable by n8n at http://rag-qdrant:6333)
 
 volumes:
   qdrant_data:
