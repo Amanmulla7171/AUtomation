@@ -1,0 +1,471 @@
+{
+  "name": "My workflow 2 (RAG Container Connected)",
+  "description": "Container-connected RAG workflow: ingests local /files into Postgres + rag-api (Qdrant) with deduplication, and answers chat queries via AI Agent + Gemini + rag-api.",
+  "nodes": [
+    {
+      "id": "86762e39-b015-4978-9778-1449d7742a01",
+      "name": "Manual Ingest Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        160,
+        720
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "8b6722e3-d0a6-4ce8-bdb9-75d7f72dd132",
+      "name": "Init & Fetch Indexed Files",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        380,
+        720
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {},
+        "query": "CREATE TABLE IF NOT EXISTS rag_files (\n  id BIGSERIAL PRIMARY KEY,\n  storage_id TEXT UNIQUE NOT NULL,\n  name TEXT NOT NULL,\n  document_id TEXT,\n  chunks_indexed INTEGER NOT NULL DEFAULT 0,\n  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()\n);\nSELECT COALESCE(json_agg(storage_id), '[]'::json) AS indexed_ids FROM rag_files;",
+        "resource": "database"
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "137661f2-7304-484e-a3de-1687bc2afca2",
+      "name": "Read Local Files (/files)",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        600,
+        720
+      ],
+      "parameters": {
+        "fileSelector": "/files/*.{pdf,docx,txt,md,csv}",
+        "operation": "read",
+        "options": {
+          "dataPropertyName": "data"
+        }
+      }
+    },
+    {
+      "id": "e3dbc486-55fc-415a-8112-1bbd04e912c1",
+      "name": "Loop Over Files",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        820,
+        720
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "12107792-d215-414f-a570-84bb70159741",
+      "name": "Is New File?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1040,
+        720
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ !($(\"Init & Fetch Indexed Files\").first().json.indexed_ids || []).includes(String($binary?.data?.fileName || $json.fileName || \"\")) }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              },
+              "rightValue": ""
+            },
+            {
+              "leftValue": "={{ Boolean($binary?.data) }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              },
+              "rightValue": ""
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "acd05c02-29bc-4d2f-9448-f0a9b4f38093",
+      "name": "Ingest Into RAG Container",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1260,
+        640
+      ],
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "inputDataFieldName": "data",
+              "name": "file",
+              "parameterType": "formBinaryData"
+            }
+          ]
+        },
+        "contentType": "multipart-form-data",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "method": "POST",
+        "options": {
+          "timeout": 90000
+        },
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "tenant_id",
+              "value": "default"
+            },
+            {
+              "name": "collection_id",
+              "value": "knowledge"
+            }
+          ]
+        },
+        "sendBody": true,
+        "sendQuery": true,
+        "specifyQuery": "keypair",
+        "url": "http://rag-api:8000/v1/documents"
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "httpTemplatedCustomAuth": {
+          "name": "RAG API Key"
+        }
+      }
+    },
+    {
+      "id": "d6fc886e-e559-4838-b131-7526622947c2",
+      "name": "Record File in Postgres",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        1480,
+        640
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {
+          "queryReplacement": "={{ [String($json.filename || $(\"Loop Over Files\").item.binary?.data?.fileName || \"unknown\"), String($json.filename || $(\"Loop Over Files\").item.binary?.data?.fileName || \"unknown\"), String($json.document_id || \"\"), Number($json.chunks_indexed || 0)] }}"
+        },
+        "query": "INSERT INTO rag_files (storage_id, name, document_id, chunks_indexed)\nVALUES ($1, $2, $3, $4::int)\nON CONFLICT (storage_id) DO UPDATE SET\n  document_id = EXCLUDED.document_id,\n  chunks_indexed = EXCLUDED.chunks_indexed;",
+        "resource": "database"
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "9ebdca4a-7c27-4744-88fc-912d732666c5",
+      "name": "When chat message received",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        380,
+        180
+      ],
+      "parameters": {
+        "options": {},
+        "public": false
+      },
+      "webhookId": "fbea2309-6669-487a-ad30-a4b002911762"
+    },
+    {
+      "id": "c5f91a57-4c35-4ac5-9036-fbb3f2b10e89",
+      "name": "AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        640,
+        180
+      ],
+      "parameters": {
+        "options": {
+          "systemMessage": "You are a grounded RAG knowledge-base assistant. Always call the `search_knowledge_base` tool to look up facts from uploaded documents before answering. Answer strictly from retrieved sources and cite source filenames or [Source N] when available. If the knowledge base does not contain the answer, say so clearly."
+        },
+        "promptType": "auto"
+      }
+    },
+    {
+      "id": "362bbf6e-2e53-4a3f-ba96-19cb5861a79a",
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        520,
+        400
+      ],
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash",
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "credentials": {
+        "googlePalmApi": {
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "id": "fd2c7e54-292c-4591-8503-fcdc3441d70b",
+      "name": "Chat Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        700,
+        400
+      ],
+      "parameters": {
+        "contextWindowLength": 10,
+        "sessionIdType": "fromInput"
+      }
+    },
+    {
+      "id": "1619f02c-f63d-477f-9c02-f96d2a632143",
+      "name": "search_knowledge_base",
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.5,
+      "position": [
+        880,
+        400
+      ],
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "tenant_id",
+              "value": "default"
+            },
+            {
+              "name": "question",
+              "value": "={{ $fromAI('question', 'Natural-language search query or user question to answer from the indexed knowledge base', 'string') }}"
+            },
+            {
+              "name": "top_k",
+              "value": "5"
+            }
+          ]
+        },
+        "contentType": "json",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "method": "POST",
+        "options": {
+          "timeout": 60000
+        },
+        "sendBody": true,
+        "specifyBody": "keypair",
+        "toolDescription": "Search the self-hosted Qdrant RAG knowledge base (via rag-api) to answer questions from uploaded documents. Pass the full user question.",
+        "url": "http://rag-api:8000/v1/rag/query"
+      },
+      "credentials": {
+        "httpTemplatedCustomAuth": {
+          "name": "RAG API Key"
+        }
+      }
+    },
+    {
+      "id": "ce68a661-e2c1-44bf-9366-1d599442ba86",
+      "name": "Note Scenario 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        100,
+        520
+      ],
+      "parameters": {
+        "color": 4,
+        "content": "### Scenario 1 — Container /files Ingestion -> Postgres & rag-api (Qdrant)\nDrop PDF/DOCX/TXT/MD/CSV into ./local-files and click Test workflow",
+        "height": 420,
+        "width": 1620
+      }
+    },
+    {
+      "id": "5b674f48-57fa-40e0-a08d-59171a9f7167",
+      "name": "Note Scenario 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        300,
+        80
+      ],
+      "parameters": {
+        "color": 5,
+        "content": "### Scenario 2 — AI Agent Chat -> Gemini + rag-api (Qdrant)\nChat with indexed documents using http://rag-api:8000/v1/rag/query",
+        "height": 460,
+        "width": 820
+      }
+    }
+  ],
+  "connections": {
+    "Manual Ingest Trigger": {
+      "main": [
+        [
+          {
+            "node": "Init & Fetch Indexed Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Init & Fetch Indexed Files": {
+      "main": [
+        [
+          {
+            "node": "Read Local Files (/files)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Local Files (/files)": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Files": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Is New File?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is New File?": {
+      "main": [
+        [
+          {
+            "node": "Ingest Into RAG Container",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Loop Over Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ingest Into RAG Container": {
+      "main": [
+        [
+          {
+            "node": "Record File in Postgres",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Loop Over Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record File in Postgres": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "search_knowledge_base": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
