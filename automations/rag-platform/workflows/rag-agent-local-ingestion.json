@@ -2,30 +2,30 @@
   "name": "My workflow 2",
   "nodes": [
     {
+      "parameters": {},
       "id": "2df0cabf-e44c-4950-8dab-3fd1e5d0b4d0",
       "name": "When clicking \u2018Test workflow\u2019",
       "type": "n8n-nodes-base.manualTrigger",
       "typeVersion": 1,
       "position": [
-        480,
-        1280
-      ],
-      "parameters": {}
+        560,
+        1488
+      ]
     },
     {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "CREATE TABLE IF NOT EXISTS files (\n  id SERIAL PRIMARY KEY,\n  name TEXT NOT NULL,\n  storage_id TEXT UNIQUE NOT NULL,\n  created_at TIMESTAMPTZ DEFAULT NOW()\n);\nSELECT id, name, storage_id, created_at FROM files;",
+        "options": {}
+      },
       "id": "3af9a113-37d8-467e-a3cd-c1507407553b",
       "name": "Get All Files",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.9,
       "position": [
-        704,
-        1280
+        816,
+        1488
       ],
-      "parameters": {
-        "operation": "executeQuery",
-        "options": {},
-        "query": "CREATE TABLE IF NOT EXISTS files (\n  id SERIAL PRIMARY KEY,\n  name TEXT NOT NULL,\n  storage_id TEXT UNIQUE NOT NULL,\n  created_at TIMESTAMPTZ DEFAULT NOW()\n);\nSELECT id, name, storage_id, created_at FROM files;"
-      },
       "alwaysOutputData": true,
       "credentials": {
         "postgres": {
@@ -35,60 +35,50 @@
       }
     },
     {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "options": {}
+      },
       "id": "dd310d65-a511-4ad9-b275-71cd79c36c68",
       "name": "Aggregate",
       "type": "n8n-nodes-base.aggregate",
       "typeVersion": 1,
       "position": [
-        928,
-        1280
+        1040,
+        1488
       ],
-      "parameters": {
-        "aggregate": "aggregateAllItemData",
-        "options": {}
-      },
       "alwaysOutputData": true
     },
     {
+      "parameters": {
+        "fileSelector": "/files/*.{pdf,txt,md}",
+        "options": {
+          "dataPropertyName": "data"
+        }
+      },
       "id": "fd757eda-16fa-423b-b739-2769e8827401",
       "name": "Get All files",
       "type": "n8n-nodes-base.readWriteFile",
       "typeVersion": 1.1,
       "position": [
-        1152,
-        1280
-      ],
-      "parameters": {
-        "fileSelector": "/files/*.{pdf,txt,md}",
-        "operation": "read",
-        "options": {
-          "dataPropertyName": "data"
-        }
-      }
+        1264,
+        1488
+      ]
     },
     {
+      "parameters": {
+        "options": {}
+      },
       "id": "93314168-8ccf-451d-b90e-4526ccbdc7a5",
       "name": "Loop Over Items",
       "type": "n8n-nodes-base.splitInBatches",
       "typeVersion": 3,
       "position": [
-        1376,
-        1280
-      ],
-      "parameters": {
-        "batchSize": 1,
-        "options": {}
-      }
+        1488,
+        1488
+      ]
     },
     {
-      "id": "c1d84135-0dec-4766-9b36-31a812cf60d9",
-      "name": "If",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
-      "position": [
-        1584,
-        1280
-      ],
       "parameters": {
         "conditions": {
           "combinator": "and",
@@ -122,37 +112,34 @@
           }
         },
         "options": {}
-      }
+      },
+      "id": "c1d84135-0dec-4766-9b36-31a812cf60d9",
+      "name": "If",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1696,
+        1488
+      ]
     },
     {
+      "parameters": {
+        "fileSelector": "={{ String($json.fileName).startsWith('/') ? $json.fileName : (($json.directory || '/files') + '/' + $json.fileName) }}",
+        "options": {
+          "dataPropertyName": "data"
+        }
+      },
       "id": "fe34dfe0-b8ab-4e2f-93a9-69bf420fc19a",
       "name": "Download",
       "type": "n8n-nodes-base.readWriteFile",
       "typeVersion": 1.1,
       "position": [
-        1808,
-        1280
-      ],
-      "parameters": {
-        "fileSelector": "={{ String($json.fileName).startsWith('/') ? $json.fileName : (($json.directory || '/files') + '/' + $json.fileName) }}",
-        "operation": "read",
-        "options": {
-          "dataPropertyName": "data"
-        }
-      }
+        1920,
+        1488
+      ]
     },
     {
-      "id": "8f18a5fd-2db7-48dd-bbff-48e77dad2f52",
-      "name": "Switch",
-      "type": "n8n-nodes-base.switch",
-      "typeVersion": 3.5,
-      "position": [
-        2016,
-        1280
-      ],
       "parameters": {
-        "mode": "rules",
-        "options": {},
         "rules": {
           "values": [
             {
@@ -177,8 +164,8 @@
                   "version": 2
                 }
               },
-              "outputKey": "txt",
-              "renameOutput": true
+              "renameOutput": true,
+              "outputKey": "txt"
             },
             {
               "conditions": {
@@ -201,70 +188,77 @@
                   "version": 2
                 }
               },
-              "outputKey": "pdf",
-              "renameOutput": true
+              "renameOutput": true,
+              "outputKey": "pdf"
             }
           ]
-        }
-      }
+        },
+        "options": {}
+      },
+      "id": "8f18a5fd-2db7-48dd-bbff-48e77dad2f52",
+      "name": "Switch",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        2128,
+        1488
+      ]
     },
     {
+      "parameters": {
+        "operation": "text",
+        "options": {}
+      },
       "id": "1af12fbc-ff59-4bc6-a92d-d1e3c1f9c83c",
       "name": "Extract Document Text",
       "type": "n8n-nodes-base.extractFromFile",
       "typeVersion": 1.2,
       "position": [
-        2224,
-        1184
-      ],
-      "parameters": {
-        "destinationKey": "data",
-        "operation": "text"
-      }
+        2336,
+        1392
+      ]
     },
     {
+      "parameters": {
+        "operation": "pdf",
+        "options": {}
+      },
       "id": "485647c3-2a2f-4821-ba26-99b580c90c52",
       "name": "Extract Document PDF",
       "type": "n8n-nodes-base.extractFromFile",
       "typeVersion": 1.2,
       "position": [
-        2224,
-        1392
-      ],
-      "parameters": {
-        "operation": "pdf"
-      }
+        2336,
+        1600
+      ]
     },
     {
+      "parameters": {},
       "id": "fb56d21a-ce1f-4723-849e-331fd83f27f5",
       "name": "Merge",
       "type": "n8n-nodes-base.merge",
       "typeVersion": 3.3,
       "position": [
-        2448,
-        1280
-      ],
-      "parameters": {
-        "mode": "append",
-        "numberInputs": 2
-      }
+        2560,
+        1488
+      ]
     },
     {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO files (name, storage_id)\nVALUES ($1, $2)\nON CONFLICT (storage_id) DO UPDATE SET name = EXCLUDED.name\nRETURNING id, name, storage_id, created_at;",
+        "options": {
+          "queryReplacement": "={{ [String($('Loop Over Items').item.json.fileName || $('Loop Over Items').item.json.name || 'unknown').split('/').pop(), String($('Loop Over Items').item.json.fileName || $('Loop Over Items').item.json.id || 'unknown').split('/').pop()] }}"
+        }
+      },
       "id": "89cee1e6-ba6d-4655-9b9f-13b0160b546b",
       "name": "Create File record2",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.9,
       "position": [
-        2656,
-        1280
+        2768,
+        1488
       ],
-      "parameters": {
-        "operation": "executeQuery",
-        "options": {
-          "queryReplacement": "={{ [String($('Loop Over Items').item.json.fileName || $('Loop Over Items').item.json.name || 'unknown').split('/').pop(), String($('Loop Over Items').item.json.fileName || $('Loop Over Items').item.json.id || 'unknown').split('/').pop()] }}"
-        },
-        "query": "INSERT INTO files (name, storage_id)\nVALUES ($1, $2)\nON CONFLICT (storage_id) DO UPDATE SET name = EXCLUDED.name\nRETURNING id, name, storage_id, created_at;"
-      },
       "credentials": {
         "postgres": {
           "id": "i0CrG9Zn2NlkUowT",
@@ -273,36 +267,40 @@
       }
     },
     {
+      "parameters": {
+        "mode": "insert",
+        "qdrantCollection": {
+          "__rl": true,
+          "mode": "id",
+          "value": "documents"
+        },
+        "options": {}
+      },
       "id": "80d864c6-5073-45f5-ae59-767f228a628e",
       "name": "Insert into Qdrant Vectorstore",
       "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
       "typeVersion": 1.4,
       "position": [
-        2864,
-        1280
+        2976,
+        1488
       ],
-      "parameters": {
-        "mode": "insert",
-        "options": {},
-        "qdrantCollection": {
-          "__rl": true,
-          "mode": "id",
-          "value": "documents"
+      "credentials": {
+        "qdrantApi": {
+          "id": "FE8XQdFHdlsieSnl",
+          "name": "Qdrant account"
         }
       }
     },
     {
+      "parameters": {},
       "id": "b82b6933-df6e-4b91-8639-26b5f6b8539d",
       "name": "Embeddings Google Gemini",
       "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
       "typeVersion": 1,
       "position": [
-        2752,
-        1488
+        2864,
+        1696
       ],
-      "parameters": {
-        "modelName": "models/gemini-embedding-001"
-      },
       "credentials": {
         "googlePalmApi": {
           "id": "CTv0w14ZldgE9VZV",
@@ -311,18 +309,10 @@
       }
     },
     {
-      "id": "3fc03ebc-e0ea-429a-baae-2d46a802b758",
-      "name": "Default Data Loader",
-      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
-      "typeVersion": 1.1,
-      "position": [
-        2944,
-        1488
-      ],
       "parameters": {
-        "dataType": "json",
-        "jsonData": "={{ $('Merge').item?.json?.data ?? $('Merge').item?.json?.text ?? $('Merge').last()?.json?.data ?? $('Merge').last()?.json?.text }}",
         "jsonMode": "expressionData",
+        "jsonData": "={{ $('Merge').item?.json?.data ?? $('Merge').item?.json?.text ?? $('Merge').last()?.json?.data ?? $('Merge').last()?.json?.text }}",
+        "textSplittingMode": "custom",
         "options": {
           "metadata": {
             "metadataValues": [
@@ -332,26 +322,36 @@
               }
             ]
           }
-        },
-        "textSplittingMode": "custom"
-      }
+        }
+      },
+      "id": "3fc03ebc-e0ea-429a-baae-2d46a802b758",
+      "name": "Default Data Loader",
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
+      "position": [
+        3056,
+        1696
+      ]
     },
     {
+      "parameters": {
+        "chunkSize": 500,
+        "chunkOverlap": 200,
+        "options": {}
+      },
       "id": "cd4dbcfb-de9c-4681-a9d6-bd2b1ce4bfea",
       "name": "Recursive Character Text Splitter",
       "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
       "typeVersion": 1,
       "position": [
-        2944,
-        1680
-      ],
-      "parameters": {
-        "chunkOverlap": 200,
-        "chunkSize": 500,
-        "options": {}
-      }
+        3056,
+        1888
+      ]
     },
     {
+      "parameters": {
+        "options": {}
+      },
       "id": "faad1448-c72a-42a2-a73c-d0e960181811",
       "name": "When chat message received",
       "type": "@n8n/n8n-nodes-langchain.chatTrigger",
@@ -360,12 +360,14 @@
         1520,
         448
       ],
-      "parameters": {
-        "options": {}
-      },
       "webhookId": "ea3c9905-7ce4-493d-b211-922dcc8fa2d0"
     },
     {
+      "parameters": {
+        "options": {
+          "systemMessage": "You are a helpful RAG assistant. Always use the Vector Store tool to search indexed documents before answering. Base your response on retrieved document content and state clearly if the answer is not in the documents."
+        }
+      },
       "id": "a01dddd6-d634-435e-8289-32a463690c9b",
       "name": "AI Agent",
       "type": "@n8n/n8n-nodes-langchain.agent",
@@ -373,15 +375,13 @@
       "position": [
         1776,
         448
-      ],
-      "parameters": {
-        "options": {
-          "systemMessage": "You are a helpful RAG assistant. Always use the Vector Store tool to search indexed documents before answering. Base your response on retrieved document content and state clearly if the answer is not in the documents."
-        },
-        "promptType": "auto"
-      }
+      ]
     },
     {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash",
+        "options": {}
+      },
       "id": "41d40fac-e18e-4d55-900a-0248cb54efa3",
       "name": "Google Gemini Chat Model1",
       "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
@@ -390,10 +390,6 @@
         1680,
         656
       ],
-      "parameters": {
-        "modelName": "models/gemini-2.5-flash",
-        "options": {}
-      },
       "credentials": {
         "googlePalmApi": {
           "id": "CTv0w14ZldgE9VZV",
@@ -402,6 +398,10 @@
       }
     },
     {
+      "parameters": {
+        "description": "Retrieve data from the indexed knowledge base documents",
+        "topK": 8
+      },
       "id": "93b86bf0-641c-411e-b353-76af04e88875",
       "name": "Vector Store Tool1",
       "type": "@n8n/n8n-nodes-langchain.toolVectorStore",
@@ -409,13 +409,18 @@
       "position": [
         1856,
         656
-      ],
-      "parameters": {
-        "description": "Retrieve data from the indexed knowledge base documents",
-        "topK": 8
-      }
+      ]
     },
     {
+      "parameters": {
+        "qdrantCollection": {
+          "__rl": true,
+          "mode": "id",
+          "value": "documents"
+        },
+        "options": {},
+        "mode": "retrieve"
+      },
       "id": "054537bf-cc0b-4a23-848d-5c3577401dc7",
       "name": "Qdrant Vector Store",
       "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
@@ -424,17 +429,15 @@
         1792,
         800
       ],
-      "parameters": {
-        "mode": "retrieve",
-        "options": {},
-        "qdrantCollection": {
-          "__rl": true,
-          "mode": "id",
-          "value": "documents"
+      "credentials": {
+        "qdrantApi": {
+          "id": "FE8XQdFHdlsieSnl",
+          "name": "Qdrant account"
         }
       }
     },
     {
+      "parameters": {},
       "id": "b9aa66d9-c4ac-497c-8513-22edb14f32b9",
       "name": "Embeddings Google Gemini2",
       "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
@@ -443,9 +446,6 @@
         1792,
         960
       ],
-      "parameters": {
-        "modelName": "models/gemini-embedding-001"
-      },
       "credentials": {
         "googlePalmApi": {
           "id": "CTv0w14ZldgE9VZV",
@@ -454,6 +454,10 @@
       }
     },
     {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash",
+        "options": {}
+      },
       "id": "8e834140-966f-4f9e-bdb2-d08aff97be10",
       "name": "Google Gemini Chat Model2",
       "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
@@ -462,10 +466,6 @@
         2048,
         800
       ],
-      "parameters": {
-        "modelName": "models/gemini-2.5-flash",
-        "options": {}
-      },
       "credentials": {
         "googlePalmApi": {
           "id": "CTv0w14ZldgE9VZV",
@@ -474,38 +474,44 @@
       }
     },
     {
+      "parameters": {
+        "content": "## Scenario 1 - Upload or drop files into /files -> Postgres + Qdrant\nUpload via the Upload Document form (or drop PDF/TXT/MD into ./local-files) to ingest.",
+        "height": 820,
+        "width": 3360,
+        "color": 5
+      },
       "id": "5db9caf9-db8d-4913-b9a1-f3bfdaa4e99e",
       "name": "Sticky Note10",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        432,
-        1088
-      ],
-      "parameters": {
-        "color": 5,
-        "content": "## Scenario 1 - Flow for adding new files from container /files to Postgres + Qdrant\nDrop PDF/TXT/MD files into ./local-files (mounted at /files in n8n) and click Test workflow.",
-        "height": 760,
-        "width": 2740
-      }
+        -192,
+        1024
+      ]
     },
     {
+      "parameters": {
+        "content": "## Scenario 2 - AI agent (Gemini + Qdrant Vector Store)",
+        "height": 800,
+        "width": 960,
+        "color": 5
+      },
       "id": "b597d01b-90f5-4c64-ae1f-17f677432156",
       "name": "Sticky Note8",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        1376,
-        304
-      ],
-      "parameters": {
-        "color": 5,
-        "content": "## Scenario 2 - AI agent (Gemini + Qdrant Vector Store)",
-        "height": 800,
-        "width": 960
-      }
+        1392,
+        336
+      ]
     },
     {
+      "parameters": {
+        "content": "### Connect Qdrant Credential Last\nCreate a QdrantApi credential in n8n with URL http://rag-qdrant:6333 (leave API key empty) and select it in both Qdrant Vector Store nodes.",
+        "height": 112,
+        "width": 440,
+        "color": 4
+      },
       "id": "ca81d8eb-2ac5-4cb9-97ea-35e25b37c8ff",
       "name": "Sticky Note - Final Connection",
       "type": "n8n-nodes-base.stickyNote",
@@ -513,13 +519,135 @@
       "position": [
         2672,
         1136
+      ]
+    },
+    {
+      "id": "565d9355-a0f5-4df0-87ec-b79fb3f3a7ab",
+      "name": "Upload Document",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.8,
+      "position": [
+        -144,
+        1520
       ],
       "parameters": {
-        "color": 4,
-        "content": "### Connect Qdrant Credential Last\nCreate a QdrantApi credential in n8n with URL http://rag-qdrant:6333 (leave API key empty) and select it in both Qdrant Vector Store nodes.",
-        "height": 112,
-        "width": 440
+        "authentication": "none",
+        "formDescription": "Upload PDF, TXT, or Markdown files. They will be saved to /files and indexed into Qdrant automatically.",
+        "formFields": {
+          "values": [
+            {
+              "acceptFileTypes": ".pdf,.txt,.md",
+              "fieldLabel": "Document (PDF, TXT, MD)",
+              "fieldName": "data",
+              "fieldType": "file",
+              "multipleFiles": true,
+              "requiredField": true
+            }
+          ]
+        },
+        "formTitle": "Upload Knowledge Base Document",
+        "options": {
+          "buttonLabel": "Upload & Index",
+          "path": "upload-rag-document"
+        },
+        "responseMode": "lastNode"
+      },
+      "webhookId": "edede8e8-406b-4e0c-82b3-05edccbc479a"
+    },
+    {
+      "id": "87e83307-3dc2-41a1-9888-14878d029b4a",
+      "name": "Prepare Uploaded Files",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        64,
+        1520
+      ],
+      "parameters": {
+        "jsCode": "const out = [];\nfor (const item of $input.all()) {\n  const bins = item.binary || {};\n  for (const key of Object.keys(bins)) {\n    const file = bins[key];\n    if (!file) continue;\n    const rawName = String(file.fileName || `upload_${Date.now()}.txt`).split(/[\\\\/]/).pop();\n    const safeFileName = rawName\n      .replace(/[^a-zA-Z0-9._-]/g, '_')\n      .replace(/\\.[^.]+$/, (ext) => ext.toLowerCase());\n    out.push({\n      json: {\n        fileName: safeFileName,\n        originalFileName: rawName,\n        directory: '/files'\n      },\n      binary: {\n        data: Object.assign({}, file, { fileName: safeFileName })\n      }\n    });\n  }\n}\nreturn out;",
+        "language": "javaScript",
+        "mode": "runOnceForAllItems"
       }
+    },
+    {
+      "id": "7ce442ab-6696-403b-a343-bdbe560dd3eb",
+      "name": "Save Uploaded File",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        272,
+        1520
+      ],
+      "parameters": {
+        "dataPropertyName": "data",
+        "fileName": "={{ '/files/' + $json.fileName }}",
+        "operation": "write"
+      }
+    },
+    {
+      "id": "abd9ea38-2035-462d-b0a4-bb5022e9f6f6",
+      "name": "Collapse Upload Batch",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        480,
+        1520
+      ],
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "options": {}
+      }
+    },
+    {
+      "id": "f68a9ea3-cf57-4cc6-a207-df084177ccae",
+      "name": "Was Form Upload?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1584,
+        1088
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "form-trigger-ran",
+              "leftValue": "={{ Boolean($('Upload Document')?.isExecuted) }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              },
+              "rightValue": ""
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7bd765ba-53c3-463f-a5d2-bbfe96656284",
+      "name": "Upload Complete",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.6,
+      "position": [
+        1808,
+        1088
+      ],
+      "parameters": {
+        "completionMessage": "Your uploaded document(s) were saved to /files and indexed into Qdrant.",
+        "completionTitle": "Upload & Indexing Complete",
+        "operation": "completion",
+        "respondWith": "text"
+      },
+      "webhookId": "ad33c99a-06bd-49f5-bd75-7671cc8285a9"
     }
   ],
   "connections": {
@@ -569,7 +697,13 @@
     },
     "Loop Over Items": {
       "main": [
-        null,
+        [
+          {
+            "node": "Was Form Upload?",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "If",
@@ -779,6 +913,61 @@
           }
         ]
       ]
+    },
+    "Upload Document": {
+      "main": [
+        [
+          {
+            "node": "Prepare Uploaded Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Uploaded Files": {
+      "main": [
+        [
+          {
+            "node": "Save Uploaded File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Uploaded File": {
+      "main": [
+        [
+          {
+            "node": "Collapse Upload Batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collapse Upload Batch": {
+      "main": [
+        [
+          {
+            "node": "Get All Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Was Form Upload?": {
+      "main": [
+        [
+          {
+            "node": "Upload Complete",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
@@ -788,13 +977,25 @@
   },
   "nodeGroups": [
     {
-      "id": "554ab631-c995-4ed6-b7a6-de0b0aaf206c",
+      "id": "9537f2b2-6267-4c09-8810-8e63f8cb39ac",
+      "name": "Browser File Upload",
+      "nodeNames": [
+        "Prepare Uploaded Files",
+        "Save Uploaded File",
+        "Collapse Upload Batch"
+      ],
+      "description": "Receives uploaded files from the n8n Form, writes them to /files, and triggers ingestion"
+    },
+    {
+      "id": "8d868a9d-a490-45f8-ad04-d6322348e992",
       "name": "Document Ingestion Pipeline",
       "nodeNames": [
         "Get All Files",
         "Aggregate",
         "Get All files",
         "Loop Over Items",
+        "Was Form Upload?",
+        "Upload Complete",
         "If",
         "Download",
         "Switch",
@@ -807,10 +1008,10 @@
         "Default Data Loader",
         "Recursive Character Text Splitter"
       ],
-      "description": "Reads container /files, deduplicates via Postgres files table, extracts TXT/PDF, splits chunks, and embeds into Qdrant"
+      "description": "Reads /files, deduplicates via Postgres, extracts TXT/PDF, splits chunks, and embeds into Qdrant"
     },
     {
-      "id": "865dc6ce-7942-4825-a434-96a9d807b179",
+      "id": "03cb9ad4-7d75-447b-83d3-9434ed69f016",
       "name": "RAG Chat Agent",
       "nodeNames": [
         "AI Agent",
