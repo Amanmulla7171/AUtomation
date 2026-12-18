@@ -8,7 +8,7 @@
       "type": "n8n-nodes-base.manualTrigger",
       "typeVersion": 1,
       "position": [
-        560,
+        800,
         1488
       ]
     },
@@ -23,8 +23,8 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.9,
       "position": [
-        816,
-        1488
+        1040,
+        1440
       ],
       "alwaysOutputData": true,
       "credentials": {
@@ -44,8 +44,8 @@
       "type": "n8n-nodes-base.aggregate",
       "typeVersion": 1,
       "position": [
-        1040,
-        1488
+        1264,
+        1440
       ],
       "alwaysOutputData": true
     },
@@ -61,8 +61,8 @@
       "type": "n8n-nodes-base.readWriteFile",
       "typeVersion": 1.1,
       "position": [
-        1264,
-        1488
+        1488,
+        1440
       ]
     },
     {
@@ -74,8 +74,8 @@
       "type": "n8n-nodes-base.splitInBatches",
       "typeVersion": 3,
       "position": [
-        1488,
-        1488
+        1712,
+        1440
       ]
     },
     {
@@ -118,8 +118,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1696,
-        1488
+        1920,
+        1440
       ]
     },
     {
@@ -134,8 +134,8 @@
       "type": "n8n-nodes-base.readWriteFile",
       "typeVersion": 1.1,
       "position": [
-        1920,
-        1488
+        2144,
+        1440
       ]
     },
     {
@@ -200,8 +200,8 @@
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.5,
       "position": [
-        2128,
-        1488
+        2352,
+        1440
       ]
     },
     {
@@ -214,8 +214,8 @@
       "type": "n8n-nodes-base.extractFromFile",
       "typeVersion": 1.2,
       "position": [
-        2336,
-        1392
+        2560,
+        1344
       ]
     },
     {
@@ -228,8 +228,8 @@
       "type": "n8n-nodes-base.extractFromFile",
       "typeVersion": 1.2,
       "position": [
-        2336,
-        1600
+        2560,
+        1552
       ]
     },
     {
@@ -239,8 +239,8 @@
       "type": "n8n-nodes-base.merge",
       "typeVersion": 3.3,
       "position": [
-        2560,
-        1488
+        2784,
+        1440
       ]
     },
     {
@@ -256,8 +256,8 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.9,
       "position": [
-        2768,
-        1488
+        2992,
+        1440
       ],
       "credentials": {
         "postgres": {
@@ -281,8 +281,8 @@
       "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
       "typeVersion": 1.4,
       "position": [
-        2976,
-        1488
+        3200,
+        1440
       ],
       "credentials": {
         "qdrantApi": {
@@ -298,8 +298,8 @@
       "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
       "typeVersion": 1,
       "position": [
-        2864,
-        1696
+        3088,
+        1648
       ],
       "credentials": {
         "googlePalmApi": {
@@ -329,8 +329,8 @@
       "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
       "typeVersion": 1.1,
       "position": [
-        3056,
-        1696
+        3280,
+        1648
       ]
     },
     {
@@ -344,8 +344,8 @@
       "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
       "typeVersion": 1,
       "position": [
-        3056,
-        1888
+        3040,
+        1840
       ]
     },
     {
@@ -373,8 +373,8 @@
       "type": "@n8n/n8n-nodes-langchain.agent",
       "typeVersion": 3.1,
       "position": [
-        1776,
-        448
+        1840,
+        576
       ]
     },
     {
@@ -387,8 +387,8 @@
       "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
       "typeVersion": 1.2,
       "position": [
-        1680,
-        656
+        1744,
+        784
       ],
       "credentials": {
         "googlePalmApi": {
@@ -407,8 +407,8 @@
       "type": "@n8n/n8n-nodes-langchain.toolVectorStore",
       "typeVersion": 1.1,
       "position": [
-        1856,
-        656
+        1920,
+        784
       ]
     },
     {
@@ -426,8 +426,8 @@
       "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
       "typeVersion": 1.4,
       "position": [
-        1792,
-        800
+        1856,
+        928
       ],
       "credentials": {
         "qdrantApi": {
@@ -443,8 +443,8 @@
       "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
       "typeVersion": 1,
       "position": [
-        1792,
-        960
+        1856,
+        1088
       ],
       "credentials": {
         "googlePalmApi": {
@@ -463,8 +463,8 @@
       "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
       "typeVersion": 1.2,
       "position": [
-        2048,
-        800
+        2112,
+        928
       ],
       "credentials": {
         "googlePalmApi": {
@@ -485,8 +485,8 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -192,
-        1024
+        400,
+        1216
       ]
     },
     {
@@ -522,91 +522,79 @@
       ]
     },
     {
+      "parameters": {
+        "formTitle": "Upload Knowledge Base Document",
+        "formDescription": "Upload PDF, TXT, or Markdown files. They will be saved to /files and indexed into Qdrant automatically.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Document (PDF, TXT, MD)",
+              "fieldType": "file",
+              "fieldName": "data",
+              "acceptFileTypes": ".pdf,.txt,.md",
+              "requiredField": true
+            }
+          ]
+        },
+        "responseMode": "lastNode",
+        "options": {
+          "buttonLabel": "Upload & Index",
+          "path": "upload-rag-document"
+        }
+      },
       "id": "565d9355-a0f5-4df0-87ec-b79fb3f3a7ab",
       "name": "Upload Document",
       "type": "n8n-nodes-base.formTrigger",
       "typeVersion": 2.8,
       "position": [
-        -144,
-        1520
+        128,
+        928
       ],
-      "parameters": {
-        "authentication": "none",
-        "formDescription": "Upload PDF, TXT, or Markdown files. They will be saved to /files and indexed into Qdrant automatically.",
-        "formFields": {
-          "values": [
-            {
-              "acceptFileTypes": ".pdf,.txt,.md",
-              "fieldLabel": "Document (PDF, TXT, MD)",
-              "fieldName": "data",
-              "fieldType": "file",
-              "multipleFiles": true,
-              "requiredField": true
-            }
-          ]
-        },
-        "formTitle": "Upload Knowledge Base Document",
-        "options": {
-          "buttonLabel": "Upload & Index",
-          "path": "upload-rag-document"
-        },
-        "responseMode": "lastNode"
-      },
       "webhookId": "edede8e8-406b-4e0c-82b3-05edccbc479a"
     },
     {
+      "parameters": {
+        "jsCode": "const out = [];\nfor (const item of $input.all()) {\n  const bins = item.binary || {};\n  for (const key of Object.keys(bins)) {\n    const file = bins[key];\n    if (!file) continue;\n    const rawName = String(file.fileName || `upload_${Date.now()}.txt`).split(/[\\\\/]/).pop();\n    const safeFileName = rawName\n      .replace(/[^a-zA-Z0-9._-]/g, '_')\n      .replace(/\\.[^.]+$/, (ext) => ext.toLowerCase());\n    out.push({\n      json: {\n        fileName: safeFileName,\n        originalFileName: rawName,\n        directory: '/files'\n      },\n      binary: {\n        data: Object.assign({}, file, { fileName: safeFileName })\n      }\n    });\n  }\n}\nreturn out;"
+      },
       "id": "87e83307-3dc2-41a1-9888-14878d029b4a",
       "name": "Prepare Uploaded Files",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        64,
-        1520
-      ],
-      "parameters": {
-        "jsCode": "const out = [];\nfor (const item of $input.all()) {\n  const bins = item.binary || {};\n  for (const key of Object.keys(bins)) {\n    const file = bins[key];\n    if (!file) continue;\n    const rawName = String(file.fileName || `upload_${Date.now()}.txt`).split(/[\\\\/]/).pop();\n    const safeFileName = rawName\n      .replace(/[^a-zA-Z0-9._-]/g, '_')\n      .replace(/\\.[^.]+$/, (ext) => ext.toLowerCase());\n    out.push({\n      json: {\n        fileName: safeFileName,\n        originalFileName: rawName,\n        directory: '/files'\n      },\n      binary: {\n        data: Object.assign({}, file, { fileName: safeFileName })\n      }\n    });\n  }\n}\nreturn out;",
-        "language": "javaScript",
-        "mode": "runOnceForAllItems"
-      }
+        416,
+        928
+      ]
     },
     {
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ '/files/' + $json.fileName }}",
+        "options": {}
+      },
       "id": "7ce442ab-6696-403b-a343-bdbe560dd3eb",
       "name": "Save Uploaded File",
       "type": "n8n-nodes-base.readWriteFile",
       "typeVersion": 1.1,
       "position": [
-        272,
-        1520
-      ],
-      "parameters": {
-        "dataPropertyName": "data",
-        "fileName": "={{ '/files/' + $json.fileName }}",
-        "operation": "write"
-      }
+        624,
+        928
+      ]
     },
     {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "options": {}
+      },
       "id": "abd9ea38-2035-462d-b0a4-bb5022e9f6f6",
       "name": "Collapse Upload Batch",
       "type": "n8n-nodes-base.aggregate",
       "typeVersion": 1,
       "position": [
-        480,
-        1520
-      ],
-      "parameters": {
-        "aggregate": "aggregateAllItemData",
-        "options": {}
-      }
+        832,
+        928
+      ]
     },
     {
-      "id": "f68a9ea3-cf57-4cc6-a207-df084177ccae",
-      "name": "Was Form Upload?",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
-      "position": [
-        1584,
-        1088
-      ],
       "parameters": {
         "conditions": {
           "combinator": "and",
@@ -630,23 +618,31 @@
           }
         },
         "options": {}
-      }
+      },
+      "id": "f68a9ea3-cf57-4cc6-a207-df084177ccae",
+      "name": "Was Form Upload?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1680,
+        1248
+      ]
     },
     {
+      "parameters": {
+        "operation": "completion",
+        "completionTitle": "Upload & Indexing Complete",
+        "completionMessage": "Your uploaded document(s) were saved to /files and indexed into Qdrant.",
+        "options": {}
+      },
       "id": "7bd765ba-53c3-463f-a5d2-bbfe96656284",
       "name": "Upload Complete",
       "type": "n8n-nodes-base.form",
       "typeVersion": 2.6,
       "position": [
-        1808,
-        1088
+        1984,
+        1232
       ],
-      "parameters": {
-        "completionMessage": "Your uploaded document(s) were saved to /files and indexed into Qdrant.",
-        "completionTitle": "Upload & Indexing Complete",
-        "operation": "completion",
-        "respondWith": "text"
-      },
       "webhookId": "ad33c99a-06bd-49f5-bd75-7671cc8285a9"
     }
   ],
@@ -977,7 +973,7 @@
   },
   "nodeGroups": [
     {
-      "id": "9537f2b2-6267-4c09-8810-8e63f8cb39ac",
+      "id": "27a0c98e-70d5-4b90-be3b-82035dde2124",
       "name": "Browser File Upload",
       "nodeNames": [
         "Prepare Uploaded Files",
@@ -987,7 +983,7 @@
       "description": "Receives uploaded files from the n8n Form, writes them to /files, and triggers ingestion"
     },
     {
-      "id": "8d868a9d-a490-45f8-ad04-d6322348e992",
+      "id": "5186560c-7165-414a-8ae3-af43421e831e",
       "name": "Document Ingestion Pipeline",
       "nodeNames": [
         "Get All Files",
@@ -1011,7 +1007,7 @@
       "description": "Reads /files, deduplicates via Postgres, extracts TXT/PDF, splits chunks, and embeds into Qdrant"
     },
     {
-      "id": "03cb9ad4-7d75-447b-83d3-9434ed69f016",
+      "id": "12f1190e-a3c0-4416-90e4-39f8e88a9358",
       "name": "RAG Chat Agent",
       "nodeNames": [
         "AI Agent",

@@ -71,6 +71,7 @@ services:
       - N8N_SECURE_COOKIE=true
       - N8N_PAYLOAD_SIZE_MAX=${N8N_PAYLOAD_SIZE_MAX:-32}
       - N8N_DEFAULT_BINARY_DATA_MODE=filesystem
+      - N8N_RESTRICT_FILE_ACCESS_TO=/files;/home/node/.n8n-files
 
       # --- Database (PostgreSQL) ---
       - DB_TYPE=postgresdb
